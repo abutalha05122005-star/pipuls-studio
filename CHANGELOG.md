@@ -2,6 +2,27 @@
 
 All notable changes to **PiPulse Studio** are documented in this file.
 
+## [1.3.0] - 2026-11-27 — PiPulse Mobile Phone App & Gmail Cloud Sync Edition
+
+### Added
+- **PiPulse Mobile Phone App (`/mobile` Installable PWA — `src/frontend/mobile.html`, `mobile.css`, `mobile.js`, `manifest.json`, `sw.js`)**:
+  - Dedicated touch-first mobile application designed for iOS and Android phones with a 5-tab frosted-glass bottom thumb navigation bar (`🏠 Hub`, `⚡ Terminal`, `📁 Files`, `🎛️ Control`, `👤 Account`), installable Web App Manifest (`manifest.json`), and network-first Service Worker (`sw.js`).
+  - Live 2×2 Vitals Bento Grid (CPU load, SoC temperature & health badge, RAM usage, disk & `tailscale0` throughput), 1-tap device switching between Raspberry Pi 5 and Kali Linux Tailscale VM, and 6 quick-action hardware tiles.
+- **Gmail Sign-In & Encrypted Per-User Workspace Sync (`src/backend/mobile-auth.js`)**:
+  - Strict `@gmail.com` / `@googlemail.com` authentication (`POST /api/mobile/auth/gmail`) with 1-tap preset accounts (`abutalha0512@gmail.com`, `pi.commander@gmail.com`), optional 4–6 digit salted SHA-256 vault PIN, and HMAC-SHA256 signed session tokens.
+  - Per-user encrypted workspace vault (`data/mobile-users.json`) syncing saved **Raspberry Pi & Kali Tailscale profiles**, **Favorite Quick Macros**, **Gmail Cloud Clipboard & Notes** (with 1-tap copy and terminal execution), and **Pinned Remote Files** (`GET /api/mobile/auth/me`, `GET / POST /api/mobile/workspace`).
+- **Touch SSH Terminal with Tactile Accessory Key Bar**:
+  - Full-duplex mobile WebSocket PTY terminal with automatic REST `/api/exec` fallback, command history, and a tactile horizontal key bar (`ESC`, `TAB`, `CTRL+C`, `SUDO`, `▲ UP`, `▼ DOWN`, `tailscale status`, `nmap -F`, `htop`, `clear`) with haptic feedback (`navigator.vibrate`).
+- **Mobile SFTP File Browser & Phone Camera/File Upload**:
+  - Touch-friendly remote SFTP explorer with path bookmark chips (`/home/pi`, `/home/kali`, `/boot/firmware`, `/etc`, `/var/log`, `/tmp`), direct phone photo/file upload (`POST /api/fs/upload-drop`), 1-tap file download, bottom-sheet remote code editor with **`sudo` Save**, and 1-tap Gmail file pinning.
+- **Pocket 40-Pin GPIO, Tailscale Mesh & Kali NetSec Control**:
+  - Segmented mobile control deck for **Tailscale & Kali** (WireGuard peer ping, SSH switch, Tailscale SSH enablement, mobile Nmap port recon), **40-Pin GPIO** (touch `IN`/`OUT` and `HIGH 3.3V`/`LOW 0V` toggles), and **Services & Tasks** (1-tap `systemd` service start/stop/restart/logs and process termination).
+- **Desktop QR Code Pairing & Live Phone Emulator (`src/frontend/index.html`, `src/frontend/app.js`)**:
+  - New **`📱 Phone App`** titlebar button and Command Palette action opening the **PiPulse Mobile Phone App & Gmail Sync Modal** (`#mobile-pairing-modal`).
+  - Zero-dependency inline SVG QR code generator (`GET /api/mobile/pairing`), copyable **Tailscale Mesh** (`http://100.x.y.z:3847/mobile`) and **Wi-Fi LAN** (`http://192.168.x.x:3847/mobile`) mobile URLs, active Gmail mobile session revocation, and an embedded interactive iPhone/Android live preview frame (`#mobile-preview-iframe`).
+- **42/42 End-to-End Verification Suite (`tests/verify-all.js`)**:
+  - Added Section 7 (**PiPulse Mobile App & Gmail Auth Verification Suite**) testing mobile PWA asset serving & `node --check src/frontend/mobile.js`, non-Gmail HTTP 400 rejection, valid Gmail Sign-In & synced profiles, Cloud Note & Pinned File workspace persistence, QR pairing SVG generation, and session logout/token revocation.
+
 ## [1.2.0] - 2026-11-27
 
 ### Added & Hardened

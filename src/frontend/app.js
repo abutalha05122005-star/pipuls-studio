@@ -1293,6 +1293,119 @@
     },
 
     /* ------------------------------------------------------------------------
+       6c. Mobile Phone App & QR Pairing Modal (/api/mobile/pairing & sessions)
+       ------------------------------------------------------------------------ */
+    openMobilePairingModal() {
+      const modal = document.getElementById('mobile-pairing-modal');
+      if (!modal) return;
+      modal.classList.remove('hidden');
+
+      const iframe = document.getElementById('mobile-preview-iframe');
+      if (iframe && (!iframe.getAttribute('src') || iframe.getAttribute('src') === 'about:blank')) {
+        iframe.setAttribute('src', '/mobile');
+      }
+
+      PiApp.refreshMobilePairingInfo();
+    },
+
+    async refreshMobilePairingInfo() {
+      const qrBox = document.getElementById('mobile-qr-container');
+      const tsInput = document.getElementById('mobile-url-tailscale');
+      const lanInput = document.getElementById('mobile-url-lan');
+      const localInput = document.getElementById('mobile-url-local');
+      const countBadge = document.getElementById('mobile-sessions-count-badge');
+      const tbody = document.getElementById('mobile-sessions-tbody');
+      const gwBadge = document.getElementById('mobile-gateway-status-badge');
+
+      try {
+        const res = await PiApp.api('/api/mobile/pairing');
+        if (qrBox && res.qrSvg) {
+          qrBox.innerHTML = res.qrSvg;
+        }
+        if (tsInput && res.tailscaleUrl) {
+          tsInput.value = res.tailscaleUrl;
+        }
+        if (lanInput && res.lanUrl) {
+          lanInput.value = res.lanUrl;
+        }
+        if (localInput && res.localUrl) {
+          localInput.value = res.localUrl;
+        }
+        if (gwBadge) {
+          const active = res.gatewayEnabled !== false;
+          gwBadge.className = `badge ${active ? 'badge-emerald' : 'badge-amber'}`;
+          gwBadge.textContent = active ? '🟢 MOBILE GATEWAY ACTIVE' : '🟡 LOCAL LOOPBACK MODE';
+        }
+
+        const sessions = Array.isArray(res.activeSessions) ? res.activeSessions : [];
+        if (countBadge) {
+          countBadge.textContent = `${sessions.length} active session${sessions.length === 1 ? '' : 's'}`;
+        }
+
+        if (tbody) {
+          if (!sessions.length) {
+            tbody.innerHTML = `
+              <tr>
+                <td colspan="4" class="empty-cell">No active mobile sessions yet. Sign in with Gmail in the Phone App Preview on the right!</td>
+              </tr>
+            `;
+          } else {
+            tbody.innerHTML = sessions
+              .map((s) => {
+                const sid = s.sessionId || s.id || '';
+                const email = s.email || 'user@gmail.com';
+                const name = s.name || email.split('@')[0];
+                const label = s.deviceLabel || 'PiPulse Mobile PWA';
+                const seen = s.lastSeenAt
+                  ? new Date(s.lastSeenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                  : 'Just now';
+                return `
+                  <tr>
+                    <td>
+                      <div style="font-weight:700;color:#f8fafc;">${PiApp.escapeHtml(name)}</div>
+                      <div class="mono" style="font-size:10.5px;color:#38bdf8;">${PiApp.escapeHtml(email)}</div>
+                    </td>
+                    <td>
+                      <span class="badge badge-tailscale">📱 ${PiApp.escapeHtml(label)}</span>
+                    </td>
+                    <td class="mono" style="font-size:11px;color:#94a3b8;">${PiApp.escapeHtml(seen)}</td>
+                    <td>
+                      <button type="button" class="btn btn-xs btn-danger" data-revoke-mobile-session="${PiApp.escapeHtml(sid)}">
+                        Revoke
+                      </button>
+                    </td>
+                  </tr>
+                `;
+              })
+              .join('');
+
+            tbody.querySelectorAll('[data-revoke-mobile-session]').forEach((btn) => {
+              btn.addEventListener('click', async () => {
+                const sid = btn.getAttribute('data-revoke-mobile-session');
+                if (!sid) return;
+                btn.disabled = true;
+                try {
+                  await PiApp.api(`/api/mobile/sessions/${encodeURIComponent(sid)}`, {
+                    method: 'DELETE'
+                  });
+                  PiApp.toast('Revoked mobile Gmail session', 'info');
+                  await PiApp.refreshMobilePairingInfo();
+                } catch (err) {
+                  PiApp.toast(`Revoke failed: ${err.message}`, 'error');
+                  btn.disabled = false;
+                }
+              });
+            });
+          }
+        }
+      } catch (err) {
+        if (tbody) {
+          tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">Pairing endpoint status: ${PiApp.escapeHtml(err.message)}</td></tr>`;
+        }
+      }
+    },
+
+    /* ------------------------------------------------------------------------
        7. Command Palette (Ctrl+K) & Instant Ad-Hoc SSH Runner
        ------------------------------------------------------------------------ */
     openCommandPalette() {
@@ -1311,6 +1424,12 @@
 
     buildPaletteCatalog() {
       const items = [
+        {
+          category: 'Mobile & Gmail',
+          title: 'Open Phone App & QR Pairing',
+          subtitle: 'Launch PiPulse Mobile (/mobile), scan Tailscale/LAN QR code & sync devices with your Gmail account',
+          action: () => PiApp.openMobilePairingModal()
+        },
         {
           category: 'Security',
           title: 'Open Security & Encryption Center',
@@ -1706,6 +1825,45 @@
       document.getElementById('btn-tailscale-mesh')?.addEventListener('click', () => PiApp.openTailscaleStudio());
       document.getElementById('btn-security-shield')?.addEventListener('click', () => PiApp.openSecurityModal());
       document.getElementById('btn-refresh-security')?.addEventListener('click', () => PiApp.refreshSecurityStatus());
+      document.getElementById('btn-mobile-app')?.addEventListener('click', () => PiApp.openMobilePairingModal());
+      document.getElementById('btn-refresh-mobile-pairing')?.addEventListener('click', () => PiApp.refreshMobilePairingInfo());
+      document.getElementById('btn-open-mobile-new-tab')?.addEventListener('click', () => {
+        window.open('/mobile', '_blank', 'noopener');
+      });
+      document.getElementById('btn-reload-mobile-preview')?.addEventListener('click', () => {
+        const iframe = document.getElementById('mobile-preview-iframe');
+        if (iframe) {
+          iframe.src = '/mobile?t=' + Date.now();
+        }
+        setTimeout(() => PiApp.refreshMobilePairingInfo(), 500);
+      });
+      document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const targetId = btn.getAttribute('data-copy-target');
+          const inputEl = targetId ? document.getElementById(targetId) : null;
+          const val = inputEl ? inputEl.value : '';
+          if (!val) return;
+          try {
+            await navigator.clipboard.writeText(val);
+            PiApp.toast(`Copied URL: ${val}`, 'success');
+          } catch {
+            inputEl?.select?.();
+            document.execCommand?.('copy');
+            PiApp.toast(`Copied URL: ${val}`, 'success');
+          }
+        });
+      });
+      document.querySelectorAll('[data-preview-gmail]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const email = btn.getAttribute('data-preview-gmail');
+          const iframe = document.getElementById('mobile-preview-iframe');
+          if (iframe && email) {
+            iframe.src = `/mobile?quickEmail=${encodeURIComponent(email)}`;
+            PiApp.toast(`Signing into mobile preview as ${email}…`, 'info');
+            setTimeout(() => PiApp.refreshMobilePairingInfo(), 900);
+          }
+        });
+      });
       document.getElementById('btn-open-profiles')?.addEventListener('click', () => PiApp.openProfilesModal(false));
       document.getElementById('btn-scan-lan')?.addEventListener('click', () => PiApp.openProfilesModal(true));
       document.getElementById('btn-cmd-palette')?.addEventListener('click', () => PiApp.openCommandPalette());
@@ -1863,6 +2021,7 @@
           PiApp.closeModal('palette-modal');
           PiApp.closeModal('profiles-modal');
           PiApp.closeModal('security-modal');
+          PiApp.closeModal('mobile-pairing-modal');
           PiApp.toggleTransfersDrawer(false);
         } else if (e.altKey && ['1', '2', '3', '4', '5'].includes(e.key)) {
           e.preventDefault();

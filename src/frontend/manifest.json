@@ -1,0 +1,20 @@
+{
+  "name": "PiPulse Mobile — RPi & Kali Tailscale Control",
+  "short_name": "PiPulse",
+  "description": "Pocket SSH, Tailscale Mesh, Kali NetSec, SFTP & GPIO Control Studio synced with your Gmail Cloud Vault.",
+  "start_url": "/mobile",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "categories": ["developer", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "/assets/pipulse.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

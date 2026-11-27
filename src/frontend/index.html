@@ -50,6 +50,10 @@
         <span id="security-shield-pill-text">🛡️ AES-256 • HARDENED</span>
       </button>
 
+      <button id="btn-mobile-app" class="tb-btn tb-btn-mobile" title="Open PiPulse Mobile Phone App, Gmail Sync & QR Pairing">
+        <span>📱 Phone App</span>
+      </button>
+
       <div class="header-telemetry-cluster">
         <div id="header-cpu-pill" class="telemetry-pill" title="Raspberry Pi CPU Usage">
           <span class="pill-label">CPU</span>
@@ -620,6 +624,302 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: PiPulse Mobile Phone App, QR Pairing & Gmail Sync Bridge -->
+  <style id="mobile-bridge-inline-styles">
+    .tb-btn-mobile {
+      background: linear-gradient(135deg, rgba(255, 42, 109, 0.2), rgba(139, 92, 246, 0.18));
+      border-color: rgba(255, 42, 109, 0.5);
+      color: #ff85ad;
+      font-weight: 700;
+      font-size: 11px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 12px rgba(255, 42, 109, 0.2);
+    }
+    .tb-btn-mobile:hover {
+      background: linear-gradient(135deg, #ff2a6d, #8b5cf6);
+      border-color: #ff2a6d;
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(255, 42, 109, 0.45);
+    }
+    .mobile-pairing-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 420px;
+      gap: 18px;
+      align-items: start;
+      max-height: calc(92vh - 95px);
+      overflow-y: auto;
+    }
+    @media (max-width: 1100px) {
+      .mobile-pairing-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .mobile-pairing-left {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mobile-qr-card {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 14px;
+      align-items: center;
+      background: linear-gradient(145deg, #121a2d 0%, #0b101d 100%);
+      border: 1px solid rgba(255, 42, 109, 0.35);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    @media (max-width: 680px) {
+      .mobile-qr-card {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+    }
+    .mobile-qr-box {
+      width: 172px;
+      height: 172px;
+      background: #090d16;
+      border: 1px solid rgba(6, 182, 212, 0.4);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+      box-shadow: 0 0 20px rgba(6, 182, 212, 0.14);
+    }
+    .mobile-qr-box svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .mobile-url-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .mobile-url-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #94a3b8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mobile-url-copy-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mobile-url-input {
+      flex: 1;
+      background: #060911;
+      border: 1px solid #1e293b;
+      border-radius: 6px;
+      padding: 6px 9px;
+      color: #38bdf8;
+      font-size: 11.5px;
+      font-weight: 600;
+      outline: none;
+    }
+    .mobile-preview-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(180deg, #111827 0%, #090d16 100%);
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .mobile-preview-toolbar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .phone-device-frame {
+      width: 380px;
+      height: 700px;
+      max-height: calc(84vh - 135px);
+      min-height: 540px;
+      background: #05080f;
+      border: 8px solid #1e293b;
+      border-radius: 34px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75), inset 0 0 0 2px rgba(255, 255, 255, 0.06);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .phone-device-notch {
+      height: 22px;
+      background: #05080f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.6);
+      flex-shrink: 0;
+    }
+    .phone-device-pill {
+      width: 76px;
+      height: 6px;
+      border-radius: 999px;
+      background: #1e293b;
+    }
+    .phone-device-iframe {
+      width: 100%;
+      flex: 1;
+      border: none;
+      background: #090d16;
+    }
+  </style>
+
+  <div id="mobile-pairing-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-xl" style="max-width: 1180px; width: 96vw;">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-icon-badge" style="background:rgba(255,42,109,0.16);border-color:rgba(255,42,109,0.45);color:#ff6b9b;">📱 GMAIL SYNC • PWA</span>
+          <div>
+            <h2>PiPulse Mobile Phone App &amp; Gmail Sync Vault</h2>
+            <p class="modal-subtitle">Control your Raspberry Pi &amp; Kali Tailscale VM from your phone with Gmail Sign-In, Synced Macros, Cloud Notes, Touch SSH &amp; Camera/File Upload</p>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="btn-refresh-mobile-pairing" class="btn btn-xs btn-secondary" title="Refresh QR Code, Network IPs & Active Gmail Sessions">↻ Refresh</button>
+          <button id="btn-open-mobile-new-tab" class="btn btn-xs btn-primary" title="Open Full Mobile App in New Browser Tab">↗ Open Full Mobile App in New Tab</button>
+          <button class="modal-close-btn" data-close-modal="mobile-pairing-modal" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body mobile-pairing-grid">
+        <!-- Left Column: Scan QR Code, Tailscale / LAN URLs & Active Gmail Sessions -->
+        <div class="mobile-pairing-left">
+          <div class="mobile-qr-card">
+            <div id="mobile-qr-container" class="mobile-qr-box" title="Scan with your iPhone or Android Camera to open PiPulse Mobile">
+              <span class="mono" style="font-size:11px;color:#64748b;text-align:center;">Generating QR Matrix…</span>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                <span class="badge badge-emerald" id="mobile-gateway-status-badge">🟢 MOBILE GATEWAY ACTIVE</span>
+                <span class="badge badge-tailscale">🔒 GMAIL JWT + AES-256 VAULT</span>
+              </div>
+              <h3 style="font-size:14px;color:#f8fafc;margin-bottom:4px;">Scan QR Code or Open URL on Your Phone</h3>
+              <p class="section-hint" style="line-height:1.4;">
+                Sign in with your <strong>@gmail.com</strong> account on your phone to access all your saved Raspberry Pi &amp; Kali Linux Tailscale profiles, favorite macros, cloud clipboard notes, and SFTP files.
+              </p>
+
+              <!-- Copyable Tailscale Mesh Mobile URL -->
+              <div class="mobile-url-row">
+                <span class="mobile-url-label">🔗 Tailscale Mesh Mobile URL (Anywhere on Your Tailnet)</span>
+                <div class="mobile-url-copy-group">
+                  <input type="text" id="mobile-url-tailscale" class="mobile-url-input mono" value="http://100.64.10.5:3847/mobile" readonly />
+                  <button type="button" id="btn-copy-mobile-ts" class="btn btn-xs btn-tailscale" data-copy-target="mobile-url-tailscale">Copy URL</button>
+                </div>
+              </div>
+
+              <!-- Copyable Wi-Fi LAN Mobile URL -->
+              <div class="mobile-url-row">
+                <span class="mobile-url-label">📶 Wi-Fi LAN Mobile URL (Same Local Network)</span>
+                <div class="mobile-url-copy-group">
+                  <input type="text" id="mobile-url-lan" class="mobile-url-input mono" value="http://192.168.1.100:3847/mobile" readonly />
+                  <button type="button" id="btn-copy-mobile-lan" class="btn btn-xs btn-cyan" data-copy-target="mobile-url-lan">Copy URL</button>
+                </div>
+              </div>
+
+              <!-- Copyable Localhost URL -->
+              <div class="mobile-url-row">
+                <span class="mobile-url-label">💻 Local Workstation Mobile URL</span>
+                <div class="mobile-url-copy-group">
+                  <input type="text" id="mobile-url-local" class="mobile-url-input mono" value="http://127.0.0.1:3847/mobile" readonly />
+                  <button type="button" id="btn-copy-mobile-local" class="btn btn-xs btn-secondary" data-copy-target="mobile-url-local">Copy URL</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Gmail Instant Preview Bar -->
+          <div class="panel-section" style="padding:10px 12px;">
+            <div class="section-header-row" style="margin-bottom:6px;">
+              <div>
+                <h3>One-Tap Gmail Account Sign-In Preview</h3>
+                <p class="section-hint">Test signing into the live phone preview on the right with a pre-configured Gmail account</p>
+              </div>
+              <span class="badge badge-crimson">INSTANT GMAIL SYNC</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs btn-primary" data-preview-gmail="abutalha0512@gmail.com">
+                📧 Sign In Preview as abutalha0512@gmail.com
+              </button>
+              <button type="button" class="btn btn-xs btn-tailscale" data-preview-gmail="pi.commander@gmail.com">
+                📧 Sign In Preview as pi.commander@gmail.com
+              </button>
+              <button type="button" id="btn-reload-mobile-preview" class="btn btn-xs btn-secondary">
+                ↻ Reload Phone Frame
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Gmail Mobile Sessions Table -->
+          <div class="panel-section">
+            <div class="section-header-row">
+              <div>
+                <h3>Active Gmail Mobile Sessions</h3>
+                <p class="section-hint">Authenticated phone &amp; mobile browser sessions synced with your encrypted Gmail Workspace Vault</p>
+              </div>
+              <span class="badge badge-emerald" id="mobile-sessions-count-badge">0 active sessions</span>
+            </div>
+            <div class="table-scroll-wrap" style="max-height: 210px;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Gmail Account</th>
+                    <th>Device / Session</th>
+                    <th>Last Active</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="mobile-sessions-tbody">
+                  <tr>
+                    <td colspan="4" class="empty-cell">No active mobile sessions yet. Sign in with Gmail in the Phone App Preview on the right!</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Live Interactive Phone App Preview (380px x 700px) -->
+        <div class="mobile-preview-col">
+          <div class="mobile-preview-toolbar">
+            <div>
+              <span style="font-size:12.5px;font-weight:700;color:#f8fafc;">📱 Live Interactive Phone App Preview</span>
+              <div style="font-size:10.5px;color:#94a3b8;">Try Gmail Sign-In, Vitals, Touch SSH, SFTP &amp; GPIO right here</div>
+            </div>
+            <a id="link-open-mobile-tab" href="/mobile" target="_blank" rel="noopener" class="btn btn-xs btn-primary" style="text-decoration:none;">
+              ↗ Open Full Mobile App
+            </a>
+          </div>
+
+          <div class="phone-device-frame">
+            <div class="phone-device-notch">
+              <div class="phone-device-pill"></div>
+            </div>
+            <iframe
+              id="mobile-preview-iframe"
+              class="phone-device-iframe"
+              src="/mobile"
+              title="PiPulse Mobile Phone App Live Preview"
+            ></iframe>
           </div>
         </div>
       </div>

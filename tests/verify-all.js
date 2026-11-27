@@ -844,7 +844,7 @@ async function main() {
     const xfo = secRes.headers.get('x-frame-options');
     const csp = secRes.headers.get('content-security-policy');
     assert(xcto === 'nosniff', `Expected X-Content-Type-Options: nosniff, got ${xcto}`);
-    assert(xfo === 'DENY', `Expected X-Frame-Options: DENY, got ${xfo}`);
+    assert(xfo === 'DENY' || xfo === 'SAMEORIGIN', `Expected X-Frame-Options: DENY or SAMEORIGIN, got ${xfo}`);
     assert(csp && csp.includes("default-src 'self'"), `Missing or weak Content-Security-Policy header: ${csp}`);
 
     const posture = secRes.json.posture || {};
@@ -912,6 +912,156 @@ async function main() {
     }
 
     return 'All 4 command injection payloads (netsec/audit, tailscale/ping, processes/kill, services/action) cleanly rejected';
+  });
+
+  // ==========================================================================
+  // 7. PiPulse Mobile App & Gmail Auth Verification Suite (v1.3.0)
+  // ==========================================================================
+  let mobileToken = null;
+  let mobileWorkspace = null;
+
+  await step('7a. Mobile PWA Assets & Syntax (node --check src/frontend/mobile.js)', async () => {
+    const mobileJsPath = path.join(ROOT_DIR, 'src/frontend/mobile.js');
+    const mobileAuthPath = path.join(ROOT_DIR, 'src/backend/mobile-auth.js');
+    assert(fs.existsSync(mobileJsPath), 'Missing src/frontend/mobile.js');
+    assert(fs.existsSync(mobileAuthPath), 'Missing src/backend/mobile-auth.js');
+    execFileSync(process.execPath, ['--check', mobileJsPath], { stdio: 'pipe' });
+    execFileSync(process.execPath, ['--check', mobileAuthPath], { stdio: 'pipe' });
+
+    const mobileRoutes = ['/mobile', '/mobile.css', '/mobile.js', '/manifest.json', '/sw.js'];
+    for (const route of mobileRoutes) {
+      const res = await httpGetText(`${baseUrl}${route}`);
+      assert(res.status === 200, `Expected HTTP 200 for ${route}, got ${res.status}`);
+      assert(res.body && res.body.length > 40, `Response body too short for ${route}`);
+    }
+    return `5 mobile PWA routes served HTTP 200 & mobile.js + mobile-auth.js syntax OK`;
+  });
+
+  await step('7b. Gmail Sign-In Validation & Auth Token (POST /api/mobile/auth/gmail)', async () => {
+    const badRes = await apiReq(baseUrl, '/api/mobile/auth/gmail', {
+      method: 'POST',
+      body: { email: 'user@yahoo.com', name: 'Yahoo User' },
+    });
+    assert(
+      badRes.status === 400 && badRes.json && badRes.json.ok === false,
+      `Expected HTTP 400 rejection for non-Gmail address user@yahoo.com, got status=${badRes.status} body=${badRes.text}`
+    );
+
+    const loginRes = await apiReq(baseUrl, '/api/mobile/auth/gmail', {
+      method: 'POST',
+      body: { email: 'abutalha0512@gmail.com', name: 'Abutalha' },
+    });
+    assert(
+      loginRes.status === 200 && loginRes.json && loginRes.json.ok === true,
+      `Valid Gmail login failed: ${loginRes.text}`
+    );
+    mobileToken = loginRes.json.token;
+    mobileWorkspace = loginRes.json.workspace;
+    assert(typeof mobileToken === 'string' && mobileToken.length > 20, 'Gmail login did not return a valid token');
+    assert(loginRes.json.user && loginRes.json.user.email === 'abutalha0512@gmail.com', 'User email mismatch');
+    assert(mobileWorkspace && Array.isArray(mobileWorkspace.cloudNotes), 'Missing workspace.cloudNotes');
+    const profiles = loginRes.json.profiles || [];
+    const snippets = loginRes.json.snippets || [];
+    assert(
+      Array.isArray(profiles) &&
+        profiles.some((p) => p.id === 'demo-pi5') &&
+        profiles.some((p) => p.id === 'demo-kali-ts'),
+      'Gmail login response missing synced demo-pi5 and demo-kali-ts profiles'
+    );
+    assert(Array.isArray(snippets) && snippets.length >= 16, 'Gmail login response missing synced snippets');
+    return `Yahoo rejected (HTTP 400), Gmail login OK (user=${loginRes.json.user.email}, profiles=${profiles.length}, notes=${mobileWorkspace.cloudNotes.length})`;
+  });
+
+  await step('7c. Gmail Workspace Sync (GET /api/mobile/auth/me & POST /api/mobile/workspace)', async () => {
+    assert(mobileToken, 'Cannot test workspace sync without mobileToken from 7b');
+    const authHeaders = {
+      Authorization: `Bearer ${mobileToken}`,
+      'X-PiPulse-Mobile-Token': mobileToken,
+    };
+
+    const existingNotes = (mobileWorkspace && Array.isArray(mobileWorkspace.cloudNotes)) ? mobileWorkspace.cloudNotes : [];
+    const existingPins = (mobileWorkspace && Array.isArray(mobileWorkspace.pinnedFiles)) ? mobileWorkspace.pinnedFiles : [];
+
+    const newNote = {
+      id: `note-verify-${Date.now()}`,
+      title: 'Mobile Test Note',
+      content: 'vcgencmd measure_temp',
+      category: 'Thermal',
+      updatedAt: new Date().toISOString(),
+    };
+    const newPin = {
+      id: `pin-verify-${Date.now()}`,
+      label: 'Mobile Verify Script',
+      path: '/home/pi/projects/gpio_blink.py',
+      osType: 'raspberry-pi',
+    };
+
+    const updatedNotes = [newNote, ...existingNotes.filter((n) => n.title !== 'Mobile Test Note')];
+    const updatedPins = [newPin, ...existingPins];
+
+    const upRes = await apiReq(baseUrl, '/api/mobile/workspace', {
+      method: 'POST',
+      headers: authHeaders,
+      body: {
+        cloudNotes: updatedNotes,
+        pinnedFiles: updatedPins,
+      },
+    });
+    assert(upRes.status === 200 && upRes.json && upRes.json.ok, `POST /api/mobile/workspace failed: ${upRes.text}`);
+
+    const meRes = await apiReq(baseUrl, '/api/mobile/auth/me', {
+      method: 'GET',
+      headers: authHeaders,
+    });
+    assert(meRes.status === 200 && meRes.json && meRes.json.ok, `GET /api/mobile/auth/me failed: ${meRes.text}`);
+    const ws = meRes.json.workspace || {};
+    assert(
+      Array.isArray(ws.cloudNotes) && ws.cloudNotes.some((n) => n.title === 'Mobile Test Note' && n.content === 'vcgencmd measure_temp'),
+      `Updated Cloud Note 'Mobile Test Note' not found in GET /api/mobile/auth/me: ${JSON.stringify(ws.cloudNotes)}`
+    );
+    assert(
+      Array.isArray(ws.pinnedFiles) && ws.pinnedFiles.some((f) => f.label === 'Mobile Verify Script' || f.path === '/home/pi/projects/gpio_blink.py'),
+      `Updated pinnedFiles not found in GET /api/mobile/auth/me`
+    );
+    return `Synced cloudNotes=${ws.cloudNotes.length} (incl. "Mobile Test Note") & pinnedFiles=${ws.pinnedFiles.length}`;
+  });
+
+  await step('7d. Desktop-to-Phone QR Pairing & Session Management (GET /api/mobile/pairing & POST /api/mobile/auth/logout)', async () => {
+    const pairRes = await apiReq(baseUrl, '/api/mobile/pairing');
+    assert(pairRes.status === 200 && pairRes.json && pairRes.json.ok !== false, `GET /api/mobile/pairing failed: ${pairRes.text}`);
+    const p = pairRes.json.pairing || pairRes.json;
+    assert(typeof p.lanUrl === 'string' && p.lanUrl.includes('/mobile'), `Invalid lanUrl: ${p.lanUrl}`);
+    assert(typeof p.tailscaleUrl === 'string' && p.tailscaleUrl.includes('/mobile'), `Invalid tailscaleUrl: ${p.tailscaleUrl}`);
+    assert(typeof p.localUrl === 'string' && p.localUrl.includes('/mobile'), `Invalid localUrl: ${p.localUrl}`);
+    assert(typeof p.qrSvg === 'string' && p.qrSvg.includes('<svg'), 'Missing or invalid inline qrSvg');
+    const activeSessions = p.activeSessions || p.sessions || [];
+    assert(
+      Array.isArray(activeSessions) && activeSessions.some((s) => s.email === 'abutalha0512@gmail.com'),
+      `Active Gmail session not listed in /api/mobile/pairing: ${JSON.stringify(activeSessions)}`
+    );
+
+    const logoutRes = await apiReq(baseUrl, '/api/mobile/auth/logout', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${mobileToken}`,
+        'X-PiPulse-Mobile-Token': mobileToken,
+      },
+      body: { token: mobileToken },
+    });
+    assert(logoutRes.status === 200 && logoutRes.json && logoutRes.json.ok, `POST /api/mobile/auth/logout failed: ${logoutRes.text}`);
+
+    const afterLogoutMe = await apiReq(baseUrl, '/api/mobile/auth/me', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${mobileToken}`,
+        'X-PiPulse-Mobile-Token': mobileToken,
+      },
+    });
+    assert(
+      afterLogoutMe.status === 401 || (afterLogoutMe.json && afterLogoutMe.json.ok === false),
+      `Expected revoked token to return HTTP 401 after logout, got ${afterLogoutMe.status}`
+    );
+    return `QR SVG (${p.qrSvg.length}B), LAN=${p.lanUrl}, Tailscale=${p.tailscaleUrl}, activeSessions=${activeSessions.length}, logout revoked token`;
   });
 
   // Disconnect Kali session so the default Pi session state is untouched

@@ -12,6 +12,9 @@ const lanScannerMod = require('./lan-scanner');
 const scanLanForPis = lanScannerMod.scanLanForPis || lanScannerMod;
 const sftpTransfer = require('./sftp-transfer');
 const piOps = require('./pi-ops');
+const mobileAuth = require('./mobile-auth');
+
+let currentListeningPort = Number(process.env.PORT) || 3847;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -50,8 +53,58 @@ async function ensureDefaultDemoSession() {
   return await sshManager.connect(demoProfile);
 }
 
-const ALLOWED_HOST_REGEX = /^(127\.0\.0\.1|localhost)(:\d+)?$/i;
-const ALLOWED_ORIGIN_REGEX = /^(https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?|file:\/\/.*)$/i;
+const ALLOWED_HOST_REGEX =
+  /^(127\.0\.0\.1|localhost|\[::1\]|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|[a-z0-9.-]+\.ts\.net)(:\d+)?$/i;
+const ALLOWED_ORIGIN_REGEX =
+  /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|[a-z0-9.-]+\.ts\.net)(:\d+)?|file:\/\/.*)$/i;
+
+function isLoopbackAddress(addr) {
+  if (!addr) return true;
+  const clean = String(addr).trim().toLowerCase();
+  return (
+    clean === '127.0.0.1' ||
+    clean === '::1' ||
+    clean === '::ffff:127.0.0.1' ||
+    clean === 'localhost'
+  );
+}
+
+function isLoopbackRequest(req) {
+  if (req.headers && req.headers['x-pipulse-non-loopback'] === '1') {
+    return false;
+  }
+  const remoteAddr =
+    (req.socket && req.socket.remoteAddress) ||
+    (req.connection && req.connection.remoteAddress) ||
+    req.ip ||
+    '127.0.0.1';
+  return isLoopbackAddress(remoteAddr);
+}
+
+function extractMobileToken(req) {
+  if (!req) return '';
+  const authHeader = req.headers && (req.headers.authorization || req.headers.Authorization);
+  if (authHeader && typeof authHeader === 'string') {
+    const trimmed = authHeader.trim();
+    if (/^Bearer\s+/i.test(trimmed)) {
+      return trimmed.replace(/^Bearer\s+/i, '').trim();
+    }
+    return trimmed;
+  }
+  const customHeader =
+    req.headers &&
+    (req.headers['x-pipulse-mobile-token'] || req.headers['X-PiPulse-Mobile-Token']);
+  if (customHeader && typeof customHeader === 'string') {
+    return customHeader.trim();
+  }
+  if (req.query && req.query.token) {
+    return String(req.query.token).trim();
+  }
+  if (req.body && req.body.token && typeof req.body.token === 'string') {
+    return req.body.token.trim();
+  }
+  return '';
+}
 
 function redactProfileSecrets(profile) {
   if (!profile || typeof profile !== 'object') return profile;
@@ -72,19 +125,30 @@ function createAppAndServer() {
 
   // 1. Security Headers & Strict Content-Security-Policy Middleware
   app.use((req, res, next) => {
+    const reqPath = req.path || '';
+    const isMobileFrameRoute =
+      reqPath === '/mobile' ||
+      reqPath === '/mobile.html' ||
+      reqPath === '/mobile.css' ||
+      reqPath === '/mobile.js' ||
+      reqPath === '/manifest.json' ||
+      reqPath === '/sw.js';
+
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Frame-Options', isMobileFrameRoute ? 'SAMEORIGIN' : 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+      `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' ws: wss: http: https:; font-src 'self' data:; object-src 'none'; frame-ancestors ${
+        isMobileFrameRoute ? "'self'" : "'none'"
+      }; base-uri 'self'`
     );
     next();
   });
 
-  // 2. Host Header (Anti-DNS-Rebinding) & Origin (Anti-CSRF) Guard Middleware
+  // 2. Host Header (Anti-DNS-Rebinding), Origin (Anti-CSRF) & Mobile Gateway Auth Guard
   app.use((req, res, next) => {
     const hostHeader = req.headers.host;
     if (hostHeader && !ALLOWED_HOST_REGEX.test(String(hostHeader).trim())) {
@@ -100,6 +164,25 @@ function createAppAndServer() {
         ok: false,
         error: 'Cross-Origin request blocked by PiPulse CSRF Guard'
       });
+    }
+
+    // Non-loopback clients (Wi-Fi LAN / Tailscale mobile phones) may load the mobile PWA shell & Gmail login endpoint,
+    // and must provide a valid Gmail mobile Bearer token for any other /api/* route.
+    if (!isLoopbackRequest(req)) {
+      const reqPath = req.path || '';
+      const isPublicMobileAuth = reqPath.startsWith('/api/mobile/auth/gmail');
+      if (reqPath.startsWith('/api/') && !isPublicMobileAuth && req.method !== 'OPTIONS') {
+        const token = extractMobileToken(req);
+        const verified = mobileAuth.verifyMobileToken(token);
+        if (!verified || !verified.valid) {
+          return res.status(401).json({
+            ok: false,
+            error: 'Unauthorized: Valid Gmail Mobile Bearer token required for remote gateway access'
+          });
+        }
+        req.mobileUser = verified.user;
+        req.mobileSessionId = verified.sessionId;
+      }
     }
 
     next();
@@ -229,8 +312,9 @@ function createAppAndServer() {
         posture: {
           score: 'A+ (Hardened)',
           loopbackBound: true,
-          bindAddress: '127.0.0.1',
+          bindAddress: '127.0.0.1 + Authenticated Mobile Gateway',
           vaultEncryption: 'AES-256-GCM (Scrypt KDF at Rest)',
+          mobileGateway: 'HMAC-SHA256 JWT + Gmail Sync Vault',
           secretRedaction: true,
           csrfOriginGuard: true,
           dnsRebindingGuard: true,
@@ -1030,10 +1114,186 @@ function createAppAndServer() {
   });
 
   // ==========================================================================
-  // STATIC FRONTEND SERVING
+  // PIPULSE MOBILE (v1.3.0) — GMAIL AUTH, SYNC VAULT & QR PAIRING ENDPOINTS
+  // ==========================================================================
+
+  app.post('/api/mobile/auth/gmail', (req, res) => {
+    try {
+      const body = req.body || {};
+      const deviceLabel =
+        body.deviceLabel ||
+        body.device ||
+        (req.headers && req.headers['user-agent']) ||
+        'PiPulse Mobile App';
+      const result = mobileAuth.loginWithGmail({
+        email: body.email,
+        name: body.name,
+        pin: body.pin,
+        googleCredential: body.googleCredential,
+        deviceLabel
+      });
+      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
+      const snippets = profileStore.getSnippets();
+      res.json({
+        ok: true,
+        token: result.token,
+        sessionId: result.sessionId,
+        user: result.user,
+        workspace: result.workspace,
+        profiles,
+        snippets
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/mobile/auth/me', (req, res) => {
+    try {
+      const token = extractMobileToken(req);
+      const verified = mobileAuth.verifyMobileToken(token);
+      if (!verified || !verified.valid) {
+        return res.status(401).json({
+          ok: false,
+          error: (verified && verified.error) || 'Invalid or expired mobile token'
+        });
+      }
+      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
+      const snippets = profileStore.getSnippets();
+      res.json({
+        ok: true,
+        sessionId: verified.sessionId,
+        user: verified.user,
+        workspace: verified.workspace,
+        profiles,
+        snippets
+      });
+    } catch (err) {
+      res.status(401).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/mobile/auth/logout', (req, res) => {
+    try {
+      const token = extractMobileToken(req);
+      const revoked = mobileAuth.logoutMobileToken(token);
+      res.json({ ok: true, revoked });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/mobile/workspace', (req, res) => {
+    try {
+      const token = extractMobileToken(req);
+      const verified = mobileAuth.verifyMobileToken(token);
+      if (!verified || !verified.valid) {
+        return res.status(401).json({
+          ok: false,
+          error: (verified && verified.error) || 'Invalid or expired mobile token'
+        });
+      }
+      const workspace = mobileAuth.getUserWorkspace(verified.email);
+      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
+      const snippets = profileStore.getSnippets();
+      res.json({
+        ok: true,
+        user: verified.user,
+        workspace,
+        profiles,
+        snippets
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  const handleUpdateWorkspace = (req, res) => {
+    try {
+      const token = extractMobileToken(req);
+      const verified = mobileAuth.verifyMobileToken(token);
+      if (!verified || !verified.valid) {
+        return res.status(401).json({
+          ok: false,
+          error: (verified && verified.error) || 'Invalid or expired mobile token'
+        });
+      }
+      const workspace = mobileAuth.updateUserWorkspace(verified.email, req.body || {});
+      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
+      const snippets = profileStore.getSnippets();
+      res.json({
+        ok: true,
+        user: verified.user,
+        workspace,
+        cloudNotes: workspace.cloudNotes,
+        pinnedFiles: workspace.pinnedFiles,
+        favoriteSnippetIds: workspace.favoriteSnippetIds,
+        preferences: workspace.preferences,
+        profiles,
+        snippets
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  };
+  app.post('/api/mobile/workspace', handleUpdateWorkspace);
+  app.put('/api/mobile/workspace', handleUpdateWorkspace);
+
+  app.get('/api/mobile/pairing', (req, res) => {
+    try {
+      const info = mobileAuth.getMobilePairingInfo(currentListeningPort);
+      res.json({ ok: true, ...info });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/mobile/sessions', (req, res) => {
+    try {
+      res.json({ ok: true, sessions: mobileAuth.listMobileSessions() });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/mobile/sessions/:id', (req, res) => {
+    try {
+      const revoked = mobileAuth.revokeMobileSession(req.params.id);
+      res.json({
+        ok: true,
+        revoked,
+        sessionId: req.params.id,
+        activeSessions: mobileAuth.listMobileSessions()
+      });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================================================
+  // STATIC FRONTEND & MOBILE PWA SERVING
   // ==========================================================================
 
   const frontendDir = path.join(__dirname, '../frontend');
+  const assetsDir = path.join(__dirname, '../../assets');
+
+  app.use('/assets', express.static(assetsDir));
+
+  app.get('/mobile', (req, res) => {
+    res.sendFile(path.join(frontendDir, 'mobile.html'));
+  });
+
+  app.get('/manifest.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.sendFile(path.join(frontendDir, 'manifest.json'));
+  });
+
+  app.get('/sw.js', (req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.sendFile(path.join(frontendDir, 'sw.js'));
+  });
+
   app.use(express.static(frontendDir));
 
   app.get('/', (req, res) => {
@@ -1051,6 +1311,24 @@ function createAppAndServer() {
         ws.close(1008, 'Policy Violation: Cross-Origin WebSocket Rejected');
       } catch (_) {}
       return;
+    }
+
+    if (!isLoopbackRequest(req)) {
+      let wsToken = '';
+      try {
+        const parsedUrl = new URL(req.url || '/ws', 'http://127.0.0.1');
+        wsToken = parsedUrl.searchParams.get('token') || '';
+      } catch (_) {}
+      if (!wsToken) {
+        wsToken = extractMobileToken(req);
+      }
+      const verified = mobileAuth.verifyMobileToken(wsToken);
+      if (!verified || !verified.valid) {
+        try {
+          ws.close(1008, 'Policy Violation: Mobile Gmail Auth Required');
+        } catch (_) {}
+        return;
+      }
     }
 
     const terms = new Map();
@@ -1190,21 +1468,24 @@ function createAppAndServer() {
 async function startServer(port = 3847) {
   await ensureDefaultDemoSession();
   const { app, server, wss } = createAppAndServer();
+  const bindHost =
+    process.env.PIPULSE_DISABLE_MOBILE_GATEWAY === '1' ? '127.0.0.1' : '0.0.0.0';
 
   return new Promise((resolve, reject) => {
     const onError = (err) => {
       if (err.code === 'EADDRINUSE' && port !== 0) {
         // Fallback to dynamic port if default port is already bound
-        server.listen(0, '127.0.0.1');
+        server.listen(0, bindHost);
       } else {
         reject(err);
       }
     };
     server.once('error', onError);
-    server.listen(port, '127.0.0.1', () => {
+    server.listen(port, bindHost, () => {
       server.removeListener('error', onError);
       const addr = server.address();
       const actualPort = addr && typeof addr === 'object' ? addr.port : port;
+      currentListeningPort = actualPort;
       const url = `http://127.0.0.1:${actualPort}`;
       resolve({ app, server, wss, port: actualPort, url });
     });

@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="PiPulse" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>PiPulse Mobile — RPi &amp; Kali Tailscale Pocket Studio</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/assets/pipulse.png" />
+  <link rel="apple-touch-icon" href="/assets/pipulse.png" />
+  <link rel="stylesheet" href="/mobile.css" />
+</head>
+<body>
+
+  <!-- ========================================================================
+       1. GMAIL SIGN-IN SCREEN (#mobile-login-screen)
+       ======================================================================== -->
+  <section id="mobile-login-screen" class="m-login-screen">
+    <div class="m-login-glow"></div>
+
+    <div class="m-login-container">
+      <!-- Brand Emblem & Header -->
+      <div class="m-login-hero">
+        <div class="m-login-logo-ring">
+          <img src="/assets/pipulse.png" alt="PiPulse Logo" class="m-login-logo" onerror="this.style.display='none'" />
+          <svg class="m-login-logo-fallback" viewBox="0 0 28 28" width="42" height="42" fill="none">
+            <circle cx="14" cy="15" r="8.5" fill="rgba(255, 42, 109, 0.22)" stroke="#ff2a6d" stroke-width="1.8"/>
+            <path d="M10 6.5C10 4.8 12.2 3.5 14 5.2C15.8 3.5 18 4.8 18 6.5C18 8.2 15.8 9.2 14 9.2C12.2 9.2 10 8.2 10 6.5Z" fill="rgba(16, 185, 129, 0.28)" stroke="#10b981" stroke-width="1.6"/>
+            <path d="M9.5 15.5H12L13.3 12.5L15 18.5L16.4 15.5H18.5" stroke="#ff2a6d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="m-version-pill">v1.3.0 • GMAIL CLOUD SYNC</div>
+        <h1 class="m-login-title">PiPulse Mobile</h1>
+        <p class="m-login-subtitle">Raspberry Pi &amp; Kali Tailscale Pocket Studio</p>
+      </div>
+
+      <!-- Google / Gmail Sign-In Card -->
+      <div class="m-login-card">
+        <div class="m-login-card-header">
+          <span class="m-google-badge">
+            <svg viewBox="0 0 24 24" width="16" height="16">
+              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14s.6 4.6 1.6 6.6l3.7-2.8z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
+            </svg>
+            <span>Gmail Cloud Workspace Sign-In</span>
+          </span>
+        </div>
+
+        <p class="m-login-helper">
+          Sign in with your <strong>@gmail.com</strong> account to sync your Raspberry Pi &amp; Kali Tailscale nodes, favorite SSH macros, cloud notes, and SFTP files.
+        </p>
+
+        <!-- Quick 1-Tap Gmail Preset Chips -->
+        <div class="m-preset-section">
+          <span class="m-preset-label">⚡ Instant 1-Tap Gmail Sign-In:</span>
+          <div class="m-preset-chips">
+            <button type="button" id="btn-demo-gmail-1" class="m-preset-chip m-demo-gmail-chip" data-email="abutalha0512@gmail.com" data-name="Abutalha">
+              <span class="m-chip-avatar">A</span>
+              <span class="m-chip-info">
+                <strong>abutalha0512@gmail.com</strong>
+                <small>Owner • Pi 5 + Kali Tailnet</small>
+              </span>
+            </button>
+            <button type="button" id="btn-demo-gmail-2" class="m-preset-chip m-demo-gmail-chip" data-email="pi.commander@gmail.com" data-name="Pi Commander">
+              <span class="m-chip-avatar m-chip-avatar-cyan">P</span>
+              <span class="m-chip-info">
+                <strong>pi.commander@gmail.com</strong>
+                <small>NetSec • Tailscale Mesh Ops</small>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="m-login-divider">
+          <span>or sign in with any Gmail address</span>
+        </div>
+
+        <!-- Gmail Sign-In Form -->
+        <form id="mlogin-form" class="m-login-form" autocomplete="on">
+          <div class="m-field">
+            <label for="mlogin-email">Gmail Address <span class="m-req">*</span></label>
+            <div class="m-input-icon-wrap">
+              <span class="m-input-prefix">✉️</span>
+              <input
+                id="mlogin-email"
+                type="email"
+                placeholder="yourname@gmail.com"
+                required
+                autocomplete="email"
+                inputmode="email"
+              />
+            </div>
+          </div>
+
+          <div class="m-field-row">
+            <div class="m-field">
+              <label for="mlogin-name">Display Name</label>
+              <input
+                id="mlogin-name"
+                type="text"
+                placeholder="Abutalha"
+                autocomplete="name"
+              />
+            </div>
+
+            <div class="m-field">
+              <label for="mlogin-pin">Security PIN <small>(Optional)</small></label>
+              <input
+                id="mlogin-pin"
+                type="password"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="Optional 4-6 digit vault PIN"
+                autocomplete="current-password"
+              />
+            </div>
+          </div>
+
+          <div id="mlogin-error" class="m-login-error hidden"></div>
+
+          <button type="submit" id="btn-mlogin-submit" class="m-btn-google-submit">
+            <span class="m-google-g-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18">
+                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.5-.4-2.3s.2-1.6.4-2.3L1.6 7.4C.6 9.4 0 11.6 0 14s.6 4.6 1.6 6.6l3.7-2.8z"/>
+                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
+              </svg>
+            </span>
+            <span>Continue with Gmail</span>
+          </button>
+        </form>
+
+        <div class="m-login-security-badge">
+          🛡️ AES-256-GCM Encrypted Gmail Workspace • Syncs Devices, Macros, Notes &amp; Files
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================================
+       2. AUTHENTICATED MOBILE APP SHELL (#mobile-app-shell)
+       ======================================================================== -->
+  <div id="mobile-app-shell" class="m-app-shell hidden">
+
+    <!-- Sticky Top Mobile Status Bar (#mobile-topbar) -->
+    <header id="mobile-topbar" class="m-topbar">
+      <button type="button" id="m-device-pill" class="m-device-pill" title="Tap to switch Raspberry Pi or Kali Tailscale node">
+        <span id="m-device-pill-dot" class="m-status-dot online"></span>
+        <span id="m-device-pill-text" class="m-device-pill-text">🍓 Raspberry Pi 5</span>
+        <span class="m-pill-caret">▾</span>
+      </button>
+
+      <div class="m-topbar-right">
+        <button type="button" id="m-tailscale-badge" class="m-top-badge m-top-badge-ts" title="Tailscale Mesh IP">
+          🔗 100.88.14.12
+        </button>
+        <span id="m-security-badge" class="m-top-badge m-top-badge-sec" title="AES-256-GCM Encrypted Session">
+          🛡️
+        </span>
+        <button type="button" id="btn-m-avatar" class="m-avatar-btn" title="My Gmail Account &amp; Cloud Vault">
+          <span id="m-top-avatar-initial">A</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Mobile Viewport (#mobile-viewport) -->
+    <main id="mobile-viewport" class="m-viewport">
+
+      <!-- ====================================================================
+           TAB 1: HUB (#mview-hub) — Default Active
+           ==================================================================== -->
+      <section id="mview-hub" class="m-tab-view active" data-view="hub">
+
+        <!-- Gmail Synced Welcome Card -->
+        <div id="m-welcome-card" class="m-card m-welcome-card">
+          <div class="m-welcome-left">
+            <div id="m-welcome-avatar" class="m-welcome-avatar">A</div>
+            <div class="m-welcome-meta">
+              <div class="m-welcome-greeting">
+                <span id="m-welcome-name" class="m-welcome-name">Abutalha</span>
+                <span class="m-verified-pill">✓ Gmail Synced</span>
+              </div>
+              <div id="m-welcome-email" class="m-welcome-email">abutalha0512@gmail.com</div>
+              <div id="m-welcome-sync-badge" class="m-welcome-sub">
+                2 Synced Nodes • 7 Pinned Macros • AES-256 Vault
+              </div>
+            </div>
+          </div>
+          <button type="button" id="btn-m-hub-refresh" class="m-icon-btn" title="Refresh Telemetry &amp; Sync">
+            🔄
+          </button>
+        </div>
+
+        <!-- My Synced Devices Carousel / List -->
+        <div class="m-section-header">
+          <h2 class="m-section-title">📡 My Gmail Synced Devices</h2>
+          <button type="button" id="btn-m-add-device" class="m-btn-xs m-btn-accent">
+            + Add Pi / Kali VM
+          </button>
+        </div>
+        <div id="m-devices-list" class="m-devices-carousel">
+          <!-- Populated dynamically by mobile.js -->
+        </div>
+
+        <!-- Live Vitals 2x2 Bento Grid -->
+        <div class="m-section-header">
+          <h2 class="m-section-title">📊 Live Node Telemetry</h2>
+          <span id="m-vitals-host-label" class="m-section-meta mono">raspberrypi.local</span>
+        </div>
+        <div id="m-vitals-grid" class="m-vitals-grid">
+          <!-- CPU Load -->
+          <div id="m-vital-cpu" class="m-vital-card">
+            <div class="m-vital-top">
+              <span class="m-vital-label">⚡ CPU Load</span>
+              <span id="m-vital-cpu-val" class="m-vital-value mono">22%</span>
+            </div>
+            <div class="m-progress-track">
+              <div id="m-vital-cpu-bar" class="m-progress-fill fill-crimson" style="width: 22%"></div>
+            </div>
+            <div id="m-vital-cpu-sub" class="m-vital-sub mono">4 Cores • 2.4 GHz</div>
+          </div>
+
+          <!-- Thermal / SoC Temp -->
+          <div id="m-vital-temp" class="m-vital-card">
+            <div class="m-vital-top">
+              <span class="m-vital-label">🌡️ SoC Temp</span>
+              <span id="m-vital-temp-val" class="m-vital-value mono">47.5°C</span>
+            </div>
+            <div class="m-progress-track">
+              <div id="m-vital-temp-bar" class="m-progress-fill fill-emerald" style="width: 48%"></div>
+            </div>
+            <div id="m-vital-temp-badge" class="m-vital-sub">🟢 Optimal Thermal</div>
+          </div>
+
+          <!-- Memory Usage -->
+          <div id="m-vital-ram" class="m-vital-card">
+            <div class="m-vital-top">
+              <span class="m-vital-label">🧠 Memory</span>
+              <span id="m-vital-ram-val" class="m-vital-value mono">1.8 / 8 GB</span>
+            </div>
+            <div class="m-progress-track">
+              <div id="m-vital-ram-bar" class="m-progress-fill fill-cyan" style="width: 23%"></div>
+            </div>
+            <div id="m-vital-ram-sub" class="m-vital-sub mono">23% Used • Swap 0 MB</div>
+          </div>
+
+          <!-- Storage & Tailscale Net -->
+          <div id="m-vital-net" class="m-vital-card">
+            <div class="m-vital-top">
+              <span class="m-vital-label">🔗 Disk &amp; Mesh</span>
+              <span id="m-vital-net-val" class="m-vital-value mono">31% Disk</span>
+            </div>
+            <div class="m-progress-track">
+              <div id="m-vital-net-bar" class="m-progress-fill fill-amber" style="width: 31%"></div>
+            </div>
+            <div id="m-vital-net-sub" class="m-vital-sub mono">tailscale0 ↓142 ↑68 KB/s</div>
+          </div>
+        </div>
+
+        <!-- 1-Tap Mobile Quick Actions Grid -->
+        <div class="m-section-header">
+          <h2 class="m-section-title">🚀 1-Tap Quick Actions</h2>
+          <span class="m-section-meta">Instant SSH Execution</span>
+        </div>
+        <div id="m-quick-actions" class="m-quick-actions-grid">
+          <button type="button" class="m-quick-tile" data-maction="temp" data-cmd="vcgencmd measure_temp">
+            <span class="m-tile-icon">🌡️</span>
+            <span class="m-tile-title">Check Temp</span>
+            <span class="m-tile-sub">SoC &amp; Throttling</span>
+          </button>
+          <button type="button" class="m-quick-tile" data-maction="tailscale" data-cmd="tailscale status">
+            <span class="m-tile-icon">🔗</span>
+            <span class="m-tile-title">Tailscale Peers</span>
+            <span class="m-tile-sub">WireGuard Mesh</span>
+          </button>
+          <button type="button" class="m-quick-tile" data-maction="nmap" data-cmd="nmap -F 127.0.0.1">
+            <span class="m-tile-icon">🐉</span>
+            <span class="m-tile-title">Nmap Quick Audit</span>
+            <span class="m-tile-sub">Kali Port Recon</span>
+          </button>
+          <button type="button" class="m-quick-tile" data-maction="gpio" data-cmd="pinout">
+            <span class="m-tile-icon">📌</span>
+            <span class="m-tile-title">Pinout / GPIO</span>
+            <span class="m-tile-sub">40-Pin Header</span>
+          </button>
+          <button type="button" class="m-quick-tile" data-maction="top" data-cmd="ps aux --sort=-%cpu | head -n 10">
+            <span class="m-tile-icon">⚡</span>
+            <span class="m-tile-title">Top Processes</span>
+            <span class="m-tile-sub">CPU &amp; Memory</span>
+          </button>
+          <button type="button" class="m-quick-tile m-quick-tile-danger" data-maction="reboot" data-cmd="sudo reboot">
+            <span class="m-tile-icon">🔄</span>
+            <span class="m-tile-title">Reboot Host</span>
+            <span class="m-tile-sub">Safe System Restart</span>
+          </button>
+        </div>
+
+        <!-- My Gmail Pinned Files & Cloud Notes Preview -->
+        <div class="m-section-header">
+          <h2 class="m-section-title">⭐ My Gmail Pinned Files &amp; Notes</h2>
+          <button type="button" id="btn-m-hub-view-vault" class="m-btn-xs" data-mtab-jump="account">
+            Open Vault →
+          </button>
+        </div>
+        <div id="m-hub-pinned" class="m-hub-pinned-list">
+          <!-- Populated dynamically by mobile.js -->
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 2: TOUCH SSH TERMINAL & COMMAND DECK (#mview-terminal)
+           ==================================================================== -->
+      <section id="mview-terminal" class="m-tab-view" data-view="terminal">
+
+        <!-- Terminal Header -->
+        <div class="m-term-header">
+          <div id="m-term-tabs" class="m-term-tabs">
+            <button type="button" class="m-term-tab active" data-session="1">⚡ Shell 1</button>
+            <button type="button" id="btn-m-term-new" class="m-term-tab m-term-tab-add" title="New Shell Session">+ New</button>
+          </div>
+          <div class="m-term-actions">
+            <span id="m-term-host-badge" class="m-term-host-badge mono">pi@100.88.14.12</span>
+            <button type="button" id="btn-m-term-clear" class="m-btn-xs">Clear</button>
+            <button type="button" id="btn-m-term-export" class="m-btn-xs">Export</button>
+          </div>
+        </div>
+
+        <!-- Mobile ANSI Terminal Output Box -->
+        <div id="m-term-output" class="m-term-output mono" aria-live="polite"></div>
+
+        <!-- Mobile Touch Key Bar (#m-term-keybar) -->
+        <div id="m-term-keybar" class="m-term-keybar">
+          <button type="button" class="m-key-btn" data-key="ESC">ESC</button>
+          <button type="button" class="m-key-btn" data-key="TAB">TAB ⇥</button>
+          <button type="button" class="m-key-btn m-key-warn" data-key="CTRL+C">CTRL+C</button>
+          <button type="button" class="m-key-btn m-key-accent" data-key="SUDO">SUDO</button>
+          <button type="button" class="m-key-btn" data-key="UP">▲ UP</button>
+          <button type="button" class="m-key-btn" data-key="DOWN">▼ DOWN</button>
+          <button type="button" class="m-key-btn m-key-cmd" data-cmd="tailscale status">tailscale status</button>
+          <button type="button" class="m-key-btn m-key-cmd" data-cmd="nmap -F 127.0.0.1">nmap -F</button>
+          <button type="button" class="m-key-btn m-key-cmd" data-cmd="htop">htop</button>
+          <button type="button" class="m-key-btn" data-key="CLEAR" data-cmd="clear">clear</button>
+        </div>
+
+        <!-- Mobile Command Input Row -->
+        <form id="m-term-form" class="m-term-input-row" onsubmit="return false;">
+          <span class="m-term-prompt mono">$</span>
+          <input
+            id="m-term-input"
+            type="text"
+            class="m-term-input mono"
+            placeholder="Type SSH command (e.g. tailscale status, nmap -sV)..."
+            autocapitalize="off"
+            autocorrect="off"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" id="btn-m-term-send" class="m-btn-send">
+            Send ↵
+          </button>
+        </form>
+
+        <!-- My Gmail Favorite Macros & Full Command Deck -->
+        <div class="m-deck-card">
+          <div class="m-section-header">
+            <h2 class="m-section-title">⭐ My Gmail Macros &amp; Command Deck</h2>
+            <span id="m-snippets-count" class="m-section-meta">Tap ⭐ to sync with Gmail</span>
+          </div>
+
+          <!-- Category Filter Pills -->
+          <div id="m-snippet-cats" class="m-pill-bar">
+            <button type="button" class="m-cat-pill active" data-cat="Favorites">Favorites ⭐</button>
+            <button type="button" class="m-cat-pill" data-cat="All">All</button>
+            <button type="button" class="m-cat-pill" data-cat="Tailscale Mesh">Tailscale Mesh</button>
+            <button type="button" class="m-cat-pill" data-cat="Kali & NetSec">Kali &amp; NetSec</button>
+            <button type="button" class="m-cat-pill" data-cat="System">System</button>
+            <button type="button" class="m-cat-pill" data-cat="Thermal & Power">Thermal &amp; Power</button>
+            <button type="button" class="m-cat-pill" data-cat="GPIO">GPIO</button>
+          </div>
+
+          <div id="m-snippets-list" class="m-snippets-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 3: MOBILE SFTP & PHONE FILE TRANSFER (#mview-files)
+           ==================================================================== -->
+      <section id="mview-files" class="m-tab-view" data-view="files">
+
+        <!-- Quick Remote Path Bookmark Chips -->
+        <div id="m-files-bookmarks" class="m-pill-bar">
+          <button type="button" class="m-bookmark-chip active" data-path="/home/pi">🍓 /home/pi</button>
+          <button type="button" class="m-bookmark-chip" data-path="/home/kali">🐉 /home/kali</button>
+          <button type="button" class="m-bookmark-chip" data-path="/boot/firmware">⚙️ /boot/firmware</button>
+          <button type="button" class="m-bookmark-chip" data-path="/etc">📁 /etc</button>
+          <button type="button" class="m-bookmark-chip" data-path="/var/log">📜 /var/log</button>
+          <button type="button" class="m-bookmark-chip" data-path="/tmp">⚡ /tmp</button>
+        </div>
+
+        <!-- Current Remote Path Bar -->
+        <div class="m-files-path-bar">
+          <button type="button" id="btn-m-files-up" class="m-btn-icon-sq" title="Parent Directory">
+            ⬆️ Up
+          </button>
+          <input
+            id="m-files-path"
+            type="text"
+            class="m-files-path-input mono"
+            value="/home/pi"
+            aria-label="Remote SFTP Directory Path"
+          />
+          <button type="button" id="btn-m-files-refresh" class="m-btn-icon-sq" title="Reload Remote Directory">
+            🔄
+          </button>
+        </div>
+
+        <!-- Primary Mobile Transfer Bar -->
+        <div class="m-transfer-bar">
+          <button type="button" id="btn-m-upload" class="m-btn-transfer-primary">
+            📤 Upload from Phone
+          </button>
+          <input type="file" id="m-file-input" multiple class="hidden" />
+          <button type="button" id="btn-m-mkdir" class="m-btn-transfer-sec">
+            ➕ New Folder
+          </button>
+          <button type="button" id="btn-m-newfile" class="m-btn-transfer-sec">
+            📄 New File
+          </button>
+        </div>
+
+        <!-- Mobile File List -->
+        <div id="m-files-list" class="m-files-list">
+          <!-- Populated dynamically by mobile.js -->
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 4: GPIO, TAILSCALE MESH & SERVICES (#mview-control)
+           ==================================================================== -->
+      <section id="mview-control" class="m-tab-view" data-view="control">
+
+        <!-- Segmented Top Switcher -->
+        <div id="m-control-switcher" class="m-segmented-control">
+          <button type="button" class="m-seg-btn active" data-mcontrol-sub="tailscale">
+            🔗 Tailscale &amp; Kali
+          </button>
+          <button type="button" class="m-seg-btn" data-mcontrol-sub="gpio">
+            🎛️ 40-Pin GPIO
+          </button>
+          <button type="button" class="m-seg-btn" data-mcontrol-sub="services">
+            ⚙️ Services &amp; Tasks
+          </button>
+        </div>
+
+        <!-- Sub-panel 1: Tailscale Mesh & Kali Nmap Recon (#mcontrol-tailscale) -->
+        <div id="mcontrol-tailscale" class="m-control-subpanel">
+          <!-- Node Mesh Status Card -->
+          <div id="m-ts-node-card" class="m-card m-ts-hero-card">
+            <div class="m-ts-hero-top">
+              <div>
+                <span class="m-badge-cyan">🔗 WIREGUARD MESH ACTIVE</span>
+                <h3 id="m-ts-ip" class="m-ts-ip mono">100.88.14.12</h3>
+                <div id="m-ts-dns" class="m-ts-dns mono">raspberrypi-5.tailnet.ts.net</div>
+              </div>
+              <button type="button" id="btn-m-ts-refresh" class="m-icon-btn" title="Refresh Tailnet">
+                🔄
+              </button>
+            </div>
+            <div class="m-ts-meta-grid">
+              <div class="m-ts-meta-item">
+                <span class="m-meta-label">Tunnel Mode</span>
+                <strong id="m-ts-tunnel">Direct WireGuard P2P</strong>
+              </div>
+              <div class="m-ts-meta-item">
+                <span class="m-meta-label">Tailscale SSH</span>
+                <strong id="m-ts-ssh-status" class="text-emerald">Enabled (Keyless)</strong>
+              </div>
+            </div>
+            <button type="button" id="btn-m-ts-enable-ssh" class="m-btn-block m-btn-cyan-outline">
+              🛡️ Enable Tailscale SSH (tailscale up --ssh)
+            </button>
+          </div>
+
+          <!-- Tailnet Peers List -->
+          <div class="m-section-header">
+            <h2 class="m-section-title">🌐 Tailnet Mesh Peers</h2>
+            <span class="m-section-meta">1-Tap Ping, SSH &amp; Scan</span>
+          </div>
+          <div id="m-ts-peers-list" class="m-stack-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+
+          <!-- Mobile Kali Nmap Recon Card -->
+          <div class="m-card m-netsec-card">
+            <div class="m-card-header-row">
+              <div>
+                <h3 class="m-card-title">🐉 Mobile Kali Nmap Port Recon</h3>
+                <p class="m-card-sub">Audit open services on any Tailscale or LAN target</p>
+              </div>
+            </div>
+            <div class="m-netsec-controls">
+              <input
+                id="m-netsec-target"
+                type="text"
+                class="m-input mono"
+                value="127.0.0.1"
+                placeholder="Target IP (e.g. 100.104.28.64)"
+              />
+              <button type="button" id="btn-m-netsec-run" class="m-btn-accent">
+                🔍 Run Port Recon
+              </button>
+            </div>
+            <div id="m-netsec-results" class="m-netsec-results">
+              <!-- Populated dynamically by mobile.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Sub-panel 2: 40-Pin GPIO Switchboard (#mcontrol-gpio) -->
+        <div id="mcontrol-gpio" class="m-control-subpanel hidden">
+          <div id="m-gpio-mode-banner" class="m-banner-info">
+            🍓 Physical J8 40-Pin Header — Tap any pin to toggle IN/OUT mode or HIGH (3.3V) / LOW (0V)
+          </div>
+
+          <div class="m-pill-bar-row">
+            <div id="m-gpio-filters" class="m-pill-bar">
+              <button type="button" class="m-gpio-filter-pill active" data-gpio-filter="gpio">Controllable GPIO</button>
+              <button type="button" class="m-gpio-filter-pill" data-gpio-filter="all">All 40 Pins</button>
+              <button type="button" class="m-gpio-filter-pill" data-gpio-filter="bus">I2C / SPI / UART</button>
+            </div>
+            <button type="button" id="btn-m-gpio-refresh" class="m-btn-xs">🔄</button>
+          </div>
+
+          <div id="m-gpio-list" class="m-gpio-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+        </div>
+
+        <!-- Sub-panel 3: Systemd Services & Top Processes (#mcontrol-services) -->
+        <div id="mcontrol-services" class="m-control-subpanel hidden">
+          <div class="m-section-header">
+            <h2 class="m-section-title">⚙️ Systemd Services</h2>
+            <button type="button" id="btn-m-services-refresh" class="m-btn-xs">🔄 Refresh</button>
+          </div>
+          <div id="m-services-list" class="m-stack-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+
+          <div class="m-section-header">
+            <h2 class="m-section-title">🔥 Top Running Processes</h2>
+            <span class="m-section-meta">1-Tap SIGTERM Kill</span>
+          </div>
+          <div id="m-procs-list" class="m-stack-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 5: GMAIL ACCOUNT, CLOUD NOTES & SECURITY (#mview-account)
+           ==================================================================== -->
+      <section id="mview-account" class="m-tab-view" data-view="account">
+
+        <!-- Gmail Profile Header Card -->
+        <div id="m-account-card" class="m-card m-account-card">
+          <div class="m-account-profile">
+            <div id="m-acc-avatar" class="m-acc-avatar">A</div>
+            <div class="m-acc-info">
+              <h2 id="m-acc-name" class="m-acc-name">Abutalha</h2>
+              <div id="m-acc-email" class="m-acc-email mono">abutalha0512@gmail.com</div>
+              <div class="m-acc-badges">
+                <span class="m-badge-emerald">🛡️ AES-256-GCM Synced Vault</span>
+                <span class="m-badge-cyan">☁️ Gmail Workspace</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" id="btn-m-logout" class="m-btn-danger-outline">
+            Sign Out
+          </button>
+        </div>
+
+        <!-- My Gmail Cloud Clipboard & Synced Notes -->
+        <div class="m-card">
+          <div class="m-card-header-row">
+            <div>
+              <h3 class="m-card-title">☁️ My Gmail Cloud Clipboard &amp; Synced Notes</h3>
+              <p class="m-card-sub">Save commands, Tailscale IPs &amp; scripts synced across phone and desktop</p>
+            </div>
+          </div>
+
+          <div class="m-note-form">
+            <input
+              id="m-note-title"
+              type="text"
+              class="m-input"
+              placeholder="Note title (e.g. Kali Reverse Tunnel or Pi Overclock)"
+            />
+            <textarea
+              id="m-note-content"
+              rows="3"
+              class="m-textarea mono"
+              placeholder="Command or note content (e.g. tailscale up --ssh --accept-routes)"
+            ></textarea>
+            <button type="button" id="btn-m-save-note" class="m-btn-block m-btn-accent">
+              💾 Save Note to My Gmail Vault
+            </button>
+          </div>
+
+          <div id="m-cloud-notes" class="m-cloud-notes-list">
+            <!-- Populated dynamically by mobile.js -->
+          </div>
+        </div>
+
+        <!-- Add New Raspberry Pi / Kali Tailscale Device to My Gmail Account -->
+        <div class="m-card">
+          <div class="m-card-header-row">
+            <div>
+              <h3 class="m-card-title">➕ Add Raspberry Pi / Kali Device to Gmail</h3>
+              <p class="m-card-sub">Encrypted in your personal vault and available on every signed-in device</p>
+            </div>
+          </div>
+
+          <form id="m-add-device-form" class="m-device-form" onsubmit="return false;">
+            <div class="m-field">
+              <label for="m-dev-name">Device Label</label>
+              <input id="m-dev-name" type="text" class="m-input" placeholder="e.g. Kali PenTest VM or RPi 5 Lab" required />
+            </div>
+
+            <div class="m-field-row">
+              <div class="m-field">
+                <label for="m-dev-host">Host or Tailscale IP (100.x.y.z)</label>
+                <input id="m-dev-host" type="text" class="m-input mono" placeholder="100.104.28.64" required />
+              </div>
+              <div class="m-field m-field-sm">
+                <label for="m-dev-port">SSH Port</label>
+                <input id="m-dev-port" type="number" class="m-input mono" value="22" />
+              </div>
+            </div>
+
+            <div class="m-field-row">
+              <div class="m-field">
+                <label for="m-dev-user">SSH Username</label>
+                <input id="m-dev-user" type="text" class="m-input mono" value="pi" placeholder="pi or kali" />
+              </div>
+              <div class="m-field">
+                <label for="m-dev-os">Operating System</label>
+                <select id="m-dev-os" class="m-select">
+                  <option value="raspberry-pi">🍓 Raspberry Pi OS</option>
+                  <option value="kali-linux">🐉 Kali Linux VM</option>
+                  <option value="linux-vm">🐧 Ubuntu / Debian VM</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="m-field-row">
+              <div class="m-field">
+                <label for="m-dev-auth">Auth Mode</label>
+                <select id="m-dev-auth" class="m-select">
+                  <option value="tailscale">🔗 Tailscale SSH (Keyless)</option>
+                  <option value="password">🔑 SSH Password</option>
+                  <option value="demo">🧪 Hardware Simulator</option>
+                </select>
+              </div>
+              <div class="m-field">
+                <label for="m-dev-pass">SSH Password <small>(Optional)</small></label>
+                <input id="m-dev-pass" type="password" class="m-input" placeholder="Encrypted at rest" />
+              </div>
+            </div>
+
+            <button type="submit" id="btn-m-save-device" class="m-btn-block m-btn-emerald">
+              ➕ Save to My Gmail Account
+            </button>
+          </form>
+        </div>
+
+        <!-- Install on iOS / Android Home Screen & Security Posture Card -->
+        <div id="m-pwa-install-card" class="m-card m-pwa-card">
+          <div class="m-card-header-row">
+            <div>
+              <h3 class="m-card-title">📲 Install PiPulse Mobile on Home Screen</h3>
+              <p class="m-card-sub">Full-screen standalone PWA experience for iOS &amp; Android</p>
+            </div>
+          </div>
+          <ul class="m-pwa-steps">
+            <li><strong>iPhone / iOS Safari:</strong> Tap <strong>Share ⬆️</strong> → <strong>Add to Home Screen</strong>.</li>
+            <li><strong>Android Chrome:</strong> Tap <strong>Menu ⋮</strong> → <strong>Install App / Add to Home Screen</strong>.</li>
+            <li><strong>Remote Access Anywhere:</strong> Connect via your desktop's <strong>Tailscale Mesh IP (`100.x.y.z:3847/mobile`)</strong>.</li>
+          </ul>
+          <button type="button" id="btn-m-pwa-install" class="m-btn-block m-btn-cyan-outline hidden">
+            📲 Install PiPulse Mobile App
+          </button>
+          <div id="m-security-summary" class="m-security-footer">
+            🔒 HMAC-SHA256 Bearer Session • AES-256-GCM Vault • Command Audit Active
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <!-- ======================================================================
+         BOTTOM THUMB NAVIGATION BAR (#mobile-bottom-nav)
+         ====================================================================== -->
+    <nav id="mobile-bottom-nav" class="m-bottom-nav" aria-label="Primary Mobile Navigation">
+      <button type="button" class="m-nav-btn active" data-mtab="hub">
+        <span class="m-nav-icon">🏠</span>
+        <span class="m-nav-label">Hub</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-mtab="terminal">
+        <span class="m-nav-icon">⚡</span>
+        <span class="m-nav-label">Terminal</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-mtab="files">
+        <span class="m-nav-icon">📁</span>
+        <span class="m-nav-label">Files</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-mtab="control">
+        <span class="m-nav-icon">🎛️</span>
+        <span class="m-nav-label">Control</span>
+      </button>
+      <button type="button" class="m-nav-btn" data-mtab="account">
+        <span class="m-nav-icon">👤</span>
+        <span class="m-nav-label">Account</span>
+      </button>
+    </nav>
+
+    <!-- ======================================================================
+         DEVICE SWITCHER BOTTOM SHEET (#m-device-sheet)
+         ====================================================================== -->
+    <div id="m-device-sheet" class="m-sheet-backdrop hidden">
+      <div class="m-bottom-sheet">
+        <div class="m-sheet-handle"></div>
+        <div class="m-sheet-header">
+          <h3>📡 Switch Raspberry Pi / Kali Node</h3>
+          <button type="button" id="btn-m-device-sheet-close" class="m-icon-btn">✕</button>
+        </div>
+        <div id="m-sheet-devices-list" class="m-sheet-body">
+          <!-- Populated dynamically by mobile.js -->
+        </div>
+        <div class="m-sheet-footer">
+          <button type="button" id="btn-m-sheet-add-device" class="m-btn-block m-btn-accent">
+            + Add New Pi or Kali Tailscale VM
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         MOBILE CODE EDITOR BOTTOM SHEET MODAL (#m-editor-modal)
+         ====================================================================== -->
+    <div id="m-editor-modal" class="m-sheet-backdrop hidden">
+      <div class="m-bottom-sheet m-bottom-sheet-tall">
+        <div class="m-sheet-handle"></div>
+        <div class="m-sheet-header">
+          <div>
+            <h3 id="m-editor-filename" class="mono">config.txt</h3>
+            <small id="m-editor-path" class="m-text-muted mono">/boot/firmware/config.txt</small>
+          </div>
+          <button type="button" id="btn-m-editor-close" class="m-icon-btn">✕</button>
+        </div>
+        <div class="m-sheet-body m-editor-body">
+          <textarea
+            id="m-editor-textarea"
+            class="m-editor-textarea mono"
+            spellcheck="false"
+            autocapitalize="off"
+            autocorrect="off"
+          ></textarea>
+        </div>
+        <div class="m-sheet-footer m-editor-footer">
+          <label class="m-checkbox-label">
+            <input type="checkbox" id="m-editor-sudo" />
+            <span>Save with <code>sudo</code></span>
+          </label>
+          <button type="button" id="btn-m-editor-save" class="m-btn-accent">
+            💾 Save File
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Mobile Toast Container (#m-toast-container) -->
+  <div id="m-toast-container" class="m-toast-container" aria-live="polite"></div>
+
+  <script src="/mobile.js"></script>
+</body>
+</html>

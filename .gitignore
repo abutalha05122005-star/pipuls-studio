@@ -4,6 +4,7 @@ node_modules/
 # User runtime history & local profiles
 data/history.json
 data/*.json
+data/.vault.key
 !data/.gitkeep
 
 # Logs

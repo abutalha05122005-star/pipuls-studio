@@ -5,15 +5,16 @@
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/abutalha05122005-star/pipuls-studio/releases)
 [![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
 [![Tailscale Mesh & Kali Linux VM](https://img.shields.io/badge/Tailscale%20Mesh-Kali%20Linux%20VM%20%26%20100.x.y.z-06b6d4?style=for-the-badge&logo=tailscale&logoColor=white)](#6--tailscale-mesh-vpn--kali-linux-vm-netsec-studio-new-in-v110)
+[![Mobile PWA: Gmail Cloud Sync](https://img.shields.io/badge/Mobile%20App-iOS%20%26%20Android%20PWA%20%2B%20Gmail%20Sync-ea4335?style=for-the-badge&logo=gmail&logoColor=white)](#8--pipulse-mobile-phone-app--gmail-cloud-sync-new-in-v130)
 [![Security: AES-256-GCM + A+ Hardened](https://img.shields.io/badge/Security-AES--256--GCM%20%2B%20TOFU%20SHA--256-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#7-️-security--hardening-architecture-new-in-v120)
 [![Native Executable: PiPulseStudio.exe](https://img.shields.io/badge/Launcher-Native%20Win32%20.EXE-ff2a6d?style=for-the-badge&logo=dotnet&logoColor=white)](#-getting-started--installation)
 [![Engine: Node.js + SSH2 + SFTP](https://img.shields.io/badge/Engine-Node.js%20%2B%20SSH2%20%2B%20WS%20PTY-10b981?style=for-the-badge&logo=node.js&logoColor=white)](#-system-architecture)
-[![Integration Tests: 38/38 Passing](https://img.shields.io/badge/Tests-38%2F38%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
+[![Integration Tests: 42/42 Passing](https://img.shields.io/badge/Tests-42%2F42%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
-**The all-in-one native Windows desktop cockpit for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, AES-256-GCM encrypted credential vault, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
+**The all-in-one native Windows desktop cockpit and companion mobile phone app (`/mobile` PWA) for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, Gmail-synced mobile pocket studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, AES-256-GCM encrypted credential vault, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
 
-[⬇️ **Download `PiPulseStudio.exe` (Latest Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🛡️ **Security Architecture**](#7-️-security--hardening-architecture-new-in-v120) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
+[⬇️ **Download `PiPulseStudio.exe` (Latest Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [📱 **Mobile Phone App**](#8--pipulse-mobile-phone-app--gmail-cloud-sync-new-in-v130) · [🛡️ **Security Architecture**](#7-️-security--hardening-architecture-new-in-v120) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
 
 </div>
 
@@ -36,6 +37,7 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
 | **SoC Telemetry & Undervoltage** | Manually running `vcgencmd get_throttled` & decoding hex | **Live Per-Core CPU, Thermal Sparklines & Bitmask Health Badges (`0x0`)** |
 | **Systemd, Tunnels & Cron** | Memorizing `systemctl`, `journalctl`, and `ssh -L` flags | **Visual System Studio** for Processes, Services, Logs, SSH Tunnels & Cron |
 | **Tailscale Mesh & Kali Linux VMs** | Manual `tailscale status` CLI, separate Kali VM windows & Nmap terminals | **Built-in Tailnet Peer Topology, 1-Click WireGuard Ping/SSH & Kali NetSec Port Recon** |
+| **Mobile Phone Access & Cloud Sync** | Heavy third-party SSH apps with manual host re-entry & no file/GPIO sync | **Built-in `/mobile` Phone PWA with Gmail Sign-In, Encrypted Workspace Sync & QR Pairing** |
 | **Offline Testing / Demo** | Impossible without a powered Pi on the LAN | **Dual Built-in Live Simulators** (Raspberry Pi 5 + Kali Linux Tailscale Mesh VM) |
 
 ---
@@ -124,7 +126,22 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
 - **Shell Metacharacter & SFTP Path Traversal Prevention**:
   - Enforces strict identifier allowlists, integer bounds, flag-injection blocking, and single-quote shell escaping across all remote SSH operational helpers (`pi-ops.js`), plus `..` and null-byte path traversal sanitization on SFTP uploads and native drag staging (`sftp-transfer.js`).
 - **Strict Content-Security-Policy (CSP) & Hardened Desktop Sandbox**:
-  - Serves strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin` headers alongside a sandboxed Electron `contextIsolation: true` renderer.
+  - Serves strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (and `SAMEORIGIN` for the desktop live phone emulator), `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin` headers alongside a sandboxed Electron `contextIsolation: true` renderer.
+
+### 8. 📱 PiPulse Mobile Phone App & Gmail Cloud Sync *(New in v1.3.0)*
+- **Installable iOS & Android Progressive Web App (`/mobile` PWA)**:
+  - Dedicated touch-first mobile interface (`src/frontend/mobile.html`, `mobile.css`, `mobile.js`, `manifest.json`, `sw.js`) with a frosted-glass bottom thumb navigation bar (`🏠 Hub`, `⚡ Terminal`, `📁 Files`, `🎛️ Control`, `👤 Account`), smooth haptic feedback, and offline-ready PWA service worker caching.
+- **Gmail Sign-In & Encrypted Per-User Workspace Sync (`src/backend/mobile-auth.js`)**:
+  - Sign in with any `@gmail.com` / `@googlemail.com` account (or 1-tap preset accounts plus optional 4–6 digit vault PIN) to unlock your personal AES-256-GCM encrypted **Gmail Workspace** (`data/mobile-users.json`) protected by HMAC-SHA256 signed session tokens.
+  - Automatically syncs all saved **Raspberry Pi & Kali Linux Tailscale profiles**, **Favorite Quick Macros**, **Gmail Cloud Clipboard & Notes** (copy or execute notes directly in the terminal), and **Pinned Remote Files** between your phone and Windows desktop.
+- **Touch SSH Terminal with Tactile Accessory Key Bar**:
+  - Full-duplex mobile WebSocket PTY terminal with graceful REST `/api/exec` fallback and a horizontal scrollable **Touch Key Bar** (`ESC`, `TAB`, `CTRL+C`, `SUDO`, `▲ UP`, `▼ DOWN`, `tailscale status`, `nmap -F`, `htop`, `clear`) plus 1-tap favorite macro execution.
+- **Mobile SFTP File Browser & Phone Camera/File Upload**:
+  - Browse remote directories on your phone with quick bookmark chips (`/home/pi`, `/home/kali`, `/boot/firmware`, `/etc`, `/var/log`, `/tmp`), upload photos or files straight from your phone camera/storage (`POST /api/fs/upload-drop`), download files to your phone, edit remote scripts in the bottom-sheet code editor with **`sudo` Save**, and pin files to your Gmail account.
+- **Pocket 40-Pin GPIO, Tailscale Mesh & Kali NetSec Control**:
+  - Toggle physical GPIO pins (`IN`/`OUT`, `HIGH 3.3V`/`LOW 0V`) with 1 tap, ping or connect to Tailnet peers (`100.x.y.z`), run mobile Kali Nmap port recon scans, and start/stop/restart `systemd` services or terminate runaway processes from your phone.
+- **Desktop QR Code Pairing & Live Interactive Phone Emulator (`📱 Phone App`)**:
+  - Click **`📱 Phone App`** in the Windows desktop titlebar (or press <kbd>Ctrl</kbd>+<kbd>K</kbd>) to scan the generated inline SVG QR code for instant Wi-Fi LAN (`http://192.168.x.x:3847/mobile`) or Tailscale Mesh (`http://100.x.y.z:3847/mobile`) pairing, manage active Gmail mobile sessions, or test the phone app live inside the embedded iPhone/Android device frame.
 
 ---
 
@@ -135,8 +152,9 @@ flowchart LR
     subgraph Win["💻 Windows 10 / 11 Desktop Host"]
         EXE["PiPulseStudio.exe\n(Win32 Native Launcher + Tray Icon)"]
         UI["Dark-Glass Studio UI\n(Workspace • Terminal • SFTP • GPIO • System)"]
-        API["Loopback Control Engine\n(Express REST + WebSocket PTY)\n127.0.0.1:3847"]
-        STORE[("Profile & Macro Vault\ndata/profiles.json")]
+        MOB["📱 PiPulse Mobile PWA (/mobile)\n(iOS & Android + Live Desktop Emulator)"]
+        API["Loopback + Mobile Auth Gateway\n(Express REST + WebSocket PTY)\nPort 3847"]
+        STORE[("AES-256-GCM Profile & Gmail Vault\ndata/profiles.json • mobile-users.json")]
     end
 
     subgraph Transport["🔒 Encrypted SSH2 Transport"]
@@ -155,6 +173,7 @@ flowchart LR
     EXE -->|"Spawns & Guards"| API
     EXE -->|"Hosts Native Window"| UI
     UI <-->|"REST JSON + WS PTY"| API
+    MOB <-->|"Gmail Bearer JWT over LAN / Tailscale"| API
     API <--> STORE
     API <--> PTY & SFTP & EXEC & TUN
     PTY & SFTP & EXEC & TUN <-->|"Port 22 LAN / Tailscale WireGuard"| PI & KALI
@@ -233,13 +252,20 @@ npm run build:exe
 | `/api/netsec/audit` | `POST` | Run Kali Linux Nmap / socket port & service recon audit against a target IP/host |
 | `/api/security/status` | `GET` | Live `A+ (Hardened)` security posture report, active session `SHA256` fingerprint & `known_hosts` vault |
 | `/api/security/known-hosts/:id` | `DELETE` | Revoke / reset a trusted SSH host key fingerprint from `data/known_hosts.json` |
+| `/mobile` / `/manifest.json` / `/sw.js` | `GET` | Serve the installable **PiPulse Mobile Phone PWA**, Web App Manifest & Service Worker |
+| `/api/mobile/auth/gmail` | `POST` | Authenticate with a `@gmail.com` account (+ optional PIN) and issue a signed HMAC-SHA256 Bearer token |
+| `/api/mobile/auth/me` | `GET` | Validate mobile Bearer token and return user profile, synced Gmail workspace, profiles & macros |
+| `/api/mobile/auth/logout` | `POST` | Revoke active mobile Gmail Bearer token and terminate mobile session |
+| `/api/mobile/workspace` | `GET / POST` | Read or update the user's encrypted Gmail workspace (`cloudNotes`, `pinnedFiles`, `favoriteSnippetIds`) |
+| `/api/mobile/pairing` | `GET` | Generate inline SVG QR code, Wi-Fi LAN / Tailscale mobile URLs & active Gmail session list |
+| `/api/mobile/sessions/:id` | `DELETE` | Revoke a specific connected mobile device session from the desktop Pairing Center |
 | `ws://127.0.0.1:3847/ws` | `WebSocket` | Full-duplex interactive ANSI/xterm PTY shell & live telemetry stream |
 
 ---
 
 ## 🧪 Verification & Testing
 
-Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **38/38** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, AES-256-GCM credential vault encryption, CSRF/command-injection guards, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
+Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **42/42** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, AES-256-GCM credential vault encryption, CSRF/command-injection guards, Mobile PWA assets, Gmail Sign-In authentication, encrypted Gmail Cloud Workspace sync, QR pairing & session management, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
 
 ```powershell
 npm test
@@ -265,26 +291,32 @@ pipuls-studio/
 │   └── pipulse.png                   # High-Resolution Application Emblem
 ├── src/
 │   ├── backend/
-│   │   ├── server.js                 # Express REST API + WebSocket PTY Terminal Server
-│   │   ├── ssh-manager.js            # Real SSH2 + SFTP + Port Tunneling & Pi 5 Live Simulator
+│   │   ├── server.js                 # Express REST API + WebSocket PTY + Mobile Auth Gateway
+│   │   ├── mobile-auth.js            # Gmail Sign-In, HMAC-SHA256 Tokens, Encrypted Workspace & SVG QR Pairing
+│   │   ├── ssh-manager.js            # Real SSH2 + SFTP + Port Tunneling & Pi 5 / Kali Live Simulators
 │   │   ├── sftp-transfer.js          # Bidirectional SFTP & Local Windows Filesystem Operations
-│   │   ├── pi-ops.js                 # Hardware Telemetry, GPIO, Systemd, Cron & Raspi-Config Ops
-│   │   ├── lan-scanner.js            # Automatic LAN Raspberry Pi Subnet Discovery
-│   │   └── profile-store.js          # Persistent Connection Profiles & Macro Store
+│   │   ├── pi-ops.js                 # Hardware Telemetry, GPIO, Systemd, Cron, Tailscale & NetSec Ops
+│   │   ├── lan-scanner.js            # Automatic LAN & Tailscale Subnet Discovery
+│   │   └── profile-store.js          # AES-256-GCM Encrypted Connection Profiles & Macro Store
 │   ├── frontend/
-│   │   ├── index.html                # Single-Page Studio UI Layout
+│   │   ├── index.html                # Desktop Single-Page Studio UI + Mobile QR Pairing & Live Emulator Modal
 │   │   ├── styles.css                # Obsidian Dark-Glass Cockpit Theme & Responsive Grid
-│   │   ├── app.js                    # Core Application Controller, Split-View & Command Palette
-│   │   ├── terminal-deck.js          # Multi-Tab Interactive PTY Terminal + 17-Macro Command Deck
+│   │   ├── app.js                    # Core Desktop Controller, Split-View, Command Palette & Pairing Bridge
+│   │   ├── terminal-deck.js          # Multi-Tab Interactive PTY Terminal + 25+ Macro Command Deck
 │   │   ├── file-manager.js           # 4-Way Drag & Drop Dual-Pane SFTP File Manager + Sudo Editor
 │   │   ├── hardware-gpio.js          # Live Telemetry Gauges + 40-Pin Interactive GPIO Header
-│   │   └── system-studio.js          # Processes, Systemd Services, SSH Tunnels, Cron & Config
+│   │   ├── system-studio.js          # Processes, Systemd, SSH Tunnels, Tailscale Mesh & Kali NetSec
+│   │   ├── mobile.html               # PiPulse Mobile Phone App Layout (Gmail Login + 5-Tab Touch Shell)
+│   │   ├── mobile.css                # Mobile Frosted-Glass Dark UI Theme & Touch Feedback Styles
+│   │   ├── mobile.js                 # Mobile App Controller (Gmail Auth, Touch Terminal, SFTP, GPIO, Notes)
+│   │   ├── manifest.json             # Progressive Web App (PWA) Installable Web Manifest
+│   │   └── sw.js                     # PWA Offline & Network-First Service Worker
 │   └── native/
 │       ├── PiPulseLauncher.cs        # C# Win32 Native Launcher + System Tray + Single-Instance Guard
 │       └── generate-icon.js          # Programmatic Multi-Res ICO & PNG Asset Generator
 ├── tests/
-│   └── verify-all.js                 # 38-Check End-to-End Integration & Security Verification Suite
-├── CHANGELOG.md                      # Release History & v1.2.0 / v1.1.0 / v1.0.0 Notes
+│   └── verify-all.js                 # 42-Check End-to-End Integration, Security & Mobile PWA Verification Suite
+├── CHANGELOG.md                      # Release History & v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 Notes
 ├── CONTRIBUTING.md                   # Developer Setup & Build Guide
 ├── SECURITY.md                       # A+ Hardened Loopback, AES-256-GCM Vault & SSH2 Security Policy
 └── LICENSE                           # MIT License
