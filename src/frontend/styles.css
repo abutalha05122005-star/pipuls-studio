@@ -161,10 +161,10 @@ pre,
 .titlebar-center {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex: 1;
   justify-content: center;
-  max-width: 720px;
+  max-width: 920px;
 }
 
 .connection-selector-group {
@@ -866,6 +866,7 @@ pre,
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
   padding: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .section-header-row {
@@ -1905,4 +1906,310 @@ pre,
   font-size: 10.5px;
   font-weight: 700;
 }
+
+/* ============================================================================
+   9. SECURITY & ENCRYPTION CENTER + VISUAL CRAFTSMANSHIP POLISH
+   ============================================================================ */
+
+/* Smooth Accessible Focus States */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+}
+
+/* Specular Top-Edge Highlights on Elevated Cards & Dialogs */
+.modal-dialog,
+.profile-item-card,
+.profile-form,
+.transfer-card,
+.peer-topology-card,
+.ts-peer-card,
+.netsec-audit-panel,
+.netsec-audit-card,
+.file-pane {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Polished Table Row Hover States */
+.data-table tbody tr {
+  transition: background-color 110ms ease;
+}
+
+.data-table tbody tr:hover {
+  background: rgba(6, 182, 212, 0.08);
+}
+
+/* Titlebar Security Shield Pill (#btn-security-shield) */
+#btn-security-shield,
+.tb-btn-security {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.14));
+  border-color: rgba(16, 185, 129, 0.48);
+  color: #34d399;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 12px rgba(16, 185, 129, 0.18);
+}
+
+#btn-security-shield:hover,
+.tb-btn-security:hover {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(6, 182, 212, 0.26));
+  border-color: #10b981;
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 0 16px rgba(16, 185, 129, 0.38);
+}
+
+.modal-icon-badge-emerald {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+
+/* Vault Encryption Badge under Password / Passphrase Inputs & Profile Cards */
+.vault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.08));
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: #34d399;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.badge-vault {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 182, 212, 0.14));
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+/* Security Center Modal Layout */
+.security-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.security-grade-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(6, 182, 212, 0.1) 55%, rgba(17, 24, 39, 0.95) 100%);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 26px rgba(0, 0, 0, 0.38);
+  flex-wrap: wrap;
+}
+
+.security-grade-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.security-grade-shield {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+}
+
+.security-grade-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.2px;
+}
+
+.security-grade-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.security-grade-sub code {
+  color: #34d399;
+  background: rgba(9, 13, 22, 0.65);
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.security-grade-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 6 Security Pillars Grid */
+.security-posture-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .security-posture-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.security-pillar-card {
+  background: linear-gradient(180deg, #131c2e 0%, #0d1322 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.security-pillar-card:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+  transform: translateY(-1px);
+}
+
+.pillar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pillar-icon {
+  font-size: 14px;
+}
+
+.pillar-title {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pillar-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.42;
+}
+
+.pillar-desc code {
+  color: var(--accent-cyan);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+/* Active Session Transport Fingerprint Box */
+.fingerprint-box {
+  background: #0c1220;
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  border-radius: 9px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.fingerprint-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fingerprint-box-header h3 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.fingerprint-metrics-grid {
+  display: grid;
+  grid-template-columns: 1.7fr 1.1fr 0.9fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .fingerprint-metrics-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.fp-metric {
+  background: #070b14;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: hidden;
+}
+
+.fp-metric-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.45px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.fp-metric-value {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #38bdf8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Trusted SSH Known Hosts Table */
+.known-hosts-table th {
+  background: #10192b;
+  color: #38bdf8;
+}
+
+.known-hosts-table td {
+  font-size: 11.5px;
+}
+
+.fp-code-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(6, 182, 212, 0.1);
+  border: 1px solid rgba(6, 182, 212, 0.28);
+  color: #38bdf8;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 

@@ -789,6 +789,131 @@ async function main() {
     return 'Terminal, Telemetry/GPIO, and System Studio Tailscale & Kali UI hooks present';
   });
 
+  // ==========================================================================
+  // 6. Security & Hardening Verification Suite (v1.2.0)
+  // ==========================================================================
+  await step('6a. AES-256-GCM Credential Encryption at Rest & Redaction', async () => {
+    const testProfileId = 'sec-vault-test-pi';
+    const rawSecret = 'SuperSecretPiPass!2026';
+
+    const saveRes = await apiReq(baseUrl, '/api/profiles', {
+      method: 'POST',
+      body: {
+        id: testProfileId,
+        name: 'Vault Test Pi',
+        host: '192.168.1.250',
+        port: 22,
+        username: 'pi',
+        authType: 'password',
+        password: rawSecret,
+      },
+    });
+    assert(saveRes.status === 200 && saveRes.json && saveRes.json.ok, `POST /api/profiles failed: ${saveRes.text}`);
+
+    const listRes = await apiReq(baseUrl, '/api/profiles');
+    assert(listRes.status === 200 && listRes.json && listRes.json.ok, 'GET /api/profiles failed');
+    const profiles = listRes.json.profiles || listRes.json.data || [];
+    const saved = profiles.find((p) => p.id === testProfileId);
+    assert(saved, `Saved profile ${testProfileId} not found in GET /api/profiles`);
+    assert(saved.password === '', `Expected GET /api/profiles to redact password to '', got ${JSON.stringify(saved.password)}`);
+    assert(saved.hasPassword === true, `Expected hasPassword === true on redacted profile, got ${saved.hasPassword}`);
+
+    const profilesFile = path.join(ROOT_DIR, 'data', 'profiles.json');
+    assert(fs.existsSync(profilesFile), 'data/profiles.json does not exist on disk');
+    const rawDiskText = fs.readFileSync(profilesFile, 'utf8');
+    assert(!rawDiskText.includes(rawSecret), 'SECURITY FAILURE: Plaintext password found in data/profiles.json on disk!');
+    const diskJson = JSON.parse(rawDiskText);
+    const diskList = Array.isArray(diskJson) ? diskJson : diskJson.profiles || [];
+    const diskEntry = diskList.find((p) => p.id === testProfileId);
+    assert(diskEntry && typeof diskEntry.password === 'string', 'Encrypted profile entry missing in data/profiles.json');
+    assert(
+      diskEntry.password.startsWith('enc:gcm:v1:'),
+      `Expected on-disk password to start with enc:gcm:v1:, got ${diskEntry.password.slice(0, 20)}`
+    );
+
+    // Clean up test profile
+    await apiReq(baseUrl, `/api/profiles/${encodeURIComponent(testProfileId)}`, { method: 'DELETE' });
+    return `Redacted in API (hasPassword=true, password=''), encrypted on disk (${diskEntry.password.slice(0, 28)}...)`;
+  });
+
+  await step('6b. Security Headers & Loopback Posture (GET /api/security/status)', async () => {
+    const secRes = await apiReq(baseUrl, `/api/security/status?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(secRes.status === 200 && secRes.json && secRes.json.ok, `GET /api/security/status failed: ${secRes.text}`);
+
+    const xcto = secRes.headers.get('x-content-type-options');
+    const xfo = secRes.headers.get('x-frame-options');
+    const csp = secRes.headers.get('content-security-policy');
+    assert(xcto === 'nosniff', `Expected X-Content-Type-Options: nosniff, got ${xcto}`);
+    assert(xfo === 'DENY', `Expected X-Frame-Options: DENY, got ${xfo}`);
+    assert(csp && csp.includes("default-src 'self'"), `Missing or weak Content-Security-Policy header: ${csp}`);
+
+    const posture = secRes.json.posture || {};
+    assert(posture.score === 'A+ (Hardened)', `Expected posture.score 'A+ (Hardened)', got ${posture.score}`);
+    assert(
+      typeof posture.vaultEncryption === 'string' && posture.vaultEncryption.includes('AES-256-GCM'),
+      `Unexpected posture.vaultEncryption: ${posture.vaultEncryption}`
+    );
+    const sessSec = secRes.json.sessionSecurity || {};
+    assert(
+      typeof sessSec.fingerprint === 'string' && sessSec.fingerprint.startsWith('SHA256:'),
+      `Missing sessionSecurity.fingerprint: ${JSON.stringify(sessSec)}`
+    );
+    const knownHosts = secRes.json.knownHosts || [];
+    assert(Array.isArray(knownHosts) && knownHosts.length >= 2, `Expected >= 2 pre-seeded knownHosts, got ${knownHosts.length}`);
+
+    return `score="${posture.score}", CSP+nosniff+DENY active, fp=${sessSec.fingerprint.slice(0, 22)}..., knownHosts=${knownHosts.length}`;
+  });
+
+  await step('6c. Anti-CSRF Cross-Origin & Anti-DNS-Rebinding Protection', async () => {
+    const csrfRes = await apiReq(baseUrl, '/api/profiles', {
+      method: 'GET',
+      headers: {
+        Origin: 'https://evil.attacker.com',
+      },
+    });
+    assert(
+      csrfRes.status === 403,
+      `Expected HTTP 403 Forbidden for cross-origin Origin: https://evil.attacker.com, got ${csrfRes.status}`
+    );
+    return `Cross-Origin request from https://evil.attacker.com blocked with HTTP ${csrfRes.status}`;
+  });
+
+  await step('6d. Command Injection & Path Traversal Prevention', async () => {
+    const payloads = [
+      {
+        name: 'POST /api/netsec/audit',
+        path: '/api/netsec/audit',
+        body: { sessionId: kaliSessionId || sessionId, target: '127.0.0.1; cat /etc/passwd', mode: 'quick' },
+      },
+      {
+        name: 'POST /api/tailscale/ping',
+        path: '/api/tailscale/ping',
+        body: { sessionId: kaliSessionId || sessionId, target: '100.104.28.64 && whoami' },
+      },
+      {
+        name: 'POST /api/processes/kill',
+        path: '/api/processes/kill',
+        body: { sessionId, pid: '123; rm -rf /', signal: 'TERM' },
+      },
+      {
+        name: 'POST /api/services/action',
+        path: '/api/services/action',
+        body: { sessionId, service: 'ssh; id', serviceName: 'ssh; id', action: 'restart' },
+      },
+    ];
+
+    for (const item of payloads) {
+      const res = await apiReq(baseUrl, item.path, {
+        method: 'POST',
+        body: item.body,
+      });
+      const rejected = res.status >= 400 || (res.json && res.json.ok === false);
+      assert(rejected, `Command injection payload on ${item.name} was NOT rejected! Status=${res.status}, body=${res.text}`);
+    }
+
+    return 'All 4 command injection payloads (netsec/audit, tailscale/ping, processes/kill, services/action) cleanly rejected';
+  });
+
   // Disconnect Kali session so the default Pi session state is untouched
   if (kaliSessionId) {
     await apiReq(baseUrl, '/api/disconnect', { method: 'POST', body: { sessionId: kaliSessionId } }).catch(() => {});

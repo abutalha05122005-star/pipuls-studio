@@ -2,6 +2,26 @@
 
 All notable changes to **PiPulse Studio** are documented in this file.
 
+## [1.2.0] - 2026-11-27
+
+### Added & Hardened
+- **AES-256-GCM Encrypted Credential Vault (`src/backend/profile-store.js`)**:
+  - Automatic encryption at rest (`enc:gcm:v1:<iv>:<authTag>:<ciphertext>`) for all saved profile passwords and SSH key passphrases in `data/profiles.json` using `aes-256-gcm` with a `crypto.scryptSync` key derived from `data/.vault.key` and host identity.
+  - Full secret redaction across REST APIs (`GET /api/profiles`, `POST /api/profiles`) so passwords and passphrases are never exposed to browser memory (`password: ""`, `hasPassword: true`, `vaultEncrypted: true`), while `sshManager.connect()` transparently decrypts saved credentials in backend memory.
+- **SSH-2.0 Host Key Verification & TOFU `SHA-256` Fingerprint Vault (`data/known_hosts.json`)**:
+  - Trust-On-First-Use (TOFU) `SHA-256` fingerprint verification during SSH handshakes to block Man-in-the-Middle (MITM) host key mismatches, plus `GET /api/security/status` and `DELETE /api/security/known-hosts/:id` endpoints to inspect and revoke trusted host keys.
+- **Anti-CSRF Cross-Origin, Anti-DNS-Rebinding & Strict CSP Hardening (`src/backend/server.js`)**:
+  - Loopback `Host` header guard (`127.0.0.1` / `localhost`) and `Origin` header CSRF protection blocking external cross-origin requests with `HTTP 403 Forbidden` across REST and WebSocket (`/ws`) endpoints.
+  - Hardened security headers on every response (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy`).
+- **Shell Command Injection & SFTP Path Traversal Prevention (`src/backend/pi-ops.js`, `src/backend/sftp-transfer.js`)**:
+  - Strict identifier allowlists, integer PID/GPIO validation, flag-injection blocking, and single-quote shell argument escaping across process termination, systemd controls, GPIO mutations, `raspi-config`, Tailscale ping, and Kali NetSec port auditing.
+  - SFTP relative path sanitization blocking `..` path traversal and null bytes (`\0`) in multipart drop uploads and native drag staging.
+- **Security & Encryption Center UI & Obsidian Theme Polish (`src/frontend/*`)**:
+  - New **`🛡️ AES-256 • HARDENED`** titlebar badge and **Security & Encryption Center** modal displaying the live `A+ (Hardened)` security posture grade, 6 security pillars, active session `SHA256:...` transport fingerprint, and trusted `known_hosts` management table.
+  - Polished dark obsidian cards with crisp top-edge specular highlights, smooth focus states, `🔒 AES-256 Vault` profile badges, and strict `escapeHtml()` DOM XSS sanitization.
+- **38/38 End-to-End Verification Suite (`tests/verify-all.js`)**:
+  - Added Section 6 (**Security & Hardening Verification Suite**) testing AES-256-GCM on-disk encryption & redaction, CSP/nosniff/DENY security headers, `/api/security/status` posture, HTTP 403 CSRF blocking, and command injection rejection across 4 attack vectors.
+
 ## [1.1.0] - 2026-11-27
 
 ### Added

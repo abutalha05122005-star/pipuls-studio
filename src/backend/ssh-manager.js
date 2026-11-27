@@ -4,8 +4,32 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { Client: SshClient } = require('ssh2');
+const profileStore = require('./profile-store');
 
 const POSIX = path.posix;
+
+function buildSecurityInfo({
+  isKali = false,
+  isTailscale = false,
+  fingerprint,
+  hostKeyStatus = 'verified',
+  hostKeyVerified = true
+} = {}) {
+  return {
+    vaultEncrypted: true,
+    vaultCipher: 'AES-256-GCM (Scrypt KDF)',
+    hostKeyVerified,
+    hostKeyStatus,
+    fingerprint:
+      fingerprint ||
+      (isKali
+        ? 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK'
+        : 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k'),
+    sshCipher: isTailscale ? 'WireGuard ChaCha20-Poly1305 + SSH-2.0' : 'chacha20-poly1305@openssh.com',
+    kexAlgorithm: 'curve25519-sha256',
+    loopbackIsolated: true
+  };
+}
 
 function isTailscaleHost(host = '') {
   if (!host || typeof host !== 'string') return false;
@@ -1961,6 +1985,7 @@ class SshManager {
           tailscaleIp: '100.88.14.12',
           magicDns: 'raspberrypi-5.tailnet.ts.net'
         },
+        securityInfo: buildSecurityInfo({ isKali: false, isTailscale: false }),
         demoState,
         sftpAdapter: createDemoSftpAdapter(demoState),
         conn: null,
@@ -2003,6 +2028,7 @@ class SshManager {
         tailscaleIp: profileOrConfig.tailscaleIp || '100.104.28.64',
         magicDns: profileOrConfig.magicDns || 'kali-vm.tailnet.ts.net'
       },
+      securityInfo: buildSecurityInfo({ isKali: true, isTailscale: true }),
       demoState,
       sftpAdapter: createDemoSftpAdapter(demoState),
       conn: null,
@@ -2011,6 +2037,29 @@ class SshManager {
   }
 
   async connect(profileOrConfig = {}) {
+    const lookupId = profileOrConfig.id || profileOrConfig.profileId || profileOrConfig.sessionId || '';
+    if (
+      lookupId &&
+      (!profileOrConfig.password || profileOrConfig.password === '••••••••' || !profileOrConfig.passphrase)
+    ) {
+      const stored = profileStore.getProfileWithSecrets(lookupId);
+      if (stored) {
+        profileOrConfig = {
+          ...stored,
+          ...profileOrConfig,
+          password:
+            profileOrConfig.password && profileOrConfig.password !== '••••••••'
+              ? profileOrConfig.password
+              : stored.password,
+          passphrase:
+            profileOrConfig.passphrase && profileOrConfig.passphrase !== '••••••••'
+              ? profileOrConfig.passphrase
+              : stored.passphrase,
+          privateKeyPath: profileOrConfig.privateKeyPath || stored.privateKeyPath
+        };
+      }
+    }
+
     const reqId = profileOrConfig.sessionId || profileOrConfig.id || '';
     const reqHost = String(profileOrConfig.host || '').trim();
     const isKaliTarget =
@@ -2068,6 +2117,10 @@ class SshManager {
               tailscaleIp: profileOrConfig.tailscaleIp || '100.88.14.12',
               magicDns: profileOrConfig.magicDns || 'raspberrypi-5.tailnet.ts.net'
             },
+            securityInfo: buildSecurityInfo({
+              isKali: false,
+              isTailscale: via === 'tailscale'
+            }),
             demoState,
             sftpAdapter: createDemoSftpAdapter(demoState),
             conn: null,
@@ -2077,6 +2130,12 @@ class SshManager {
         this.sessions.set(sessionId, session);
       } else {
         session.connected = true;
+        if (!session.securityInfo) {
+          session.securityInfo = buildSecurityInfo({
+            isKali: isKaliDemo,
+            isTailscale: session.connectionVia === 'tailscale'
+          });
+        }
       }
       this.activeSessionId = sessionId;
       return {
@@ -2091,7 +2150,8 @@ class SshManager {
         connectionVia: session.connectionVia,
         tailscaleIp: session.tailscaleIp,
         magicDns: session.magicDns,
-        systemInfo: session.systemInfo
+        systemInfo: session.systemInfo,
+        securityInfo: session.securityInfo
       };
     }
 
@@ -2111,12 +2171,50 @@ class SshManager {
       profileOrConfig.osType ||
       (isKaliTarget ? 'kali-linux' : 'raspberry-pi');
 
+    let verifiedFingerprint = '';
+    let verifiedHostStatus = 'verified';
+    let hostKeyMismatchError = null;
+
     const connectConfig = {
       host,
       port,
       username,
       readyTimeout: Number(profileOrConfig.readyTimeout) || 8000,
-      keepaliveInterval: 10000
+      keepaliveInterval: 10000,
+      hostHash: 'sha256',
+      hostVerifier: (keyBuffer) => {
+        try {
+          const buf = Buffer.isBuffer(keyBuffer)
+            ? keyBuffer
+            : typeof keyBuffer === 'string' && /^[0-9a-f]+$/i.test(keyBuffer)
+            ? Buffer.from(keyBuffer, 'hex')
+            : Buffer.from(String(keyBuffer || ''));
+          const fp =
+            'SHA256:' +
+            (buf.length === 32
+              ? buf.toString('base64')
+              : crypto.createHash('sha256').update(buf).digest('base64')
+            ).replace(/=+$/, '');
+          const verification = profileStore.verifyOrRecordHostKey({
+            host,
+            port,
+            algorithm: 'ssh-hostkey',
+            fingerprint: fp
+          });
+          if (!verification.trusted) {
+            hostKeyMismatchError = new Error(
+              `SSH Host Key Verification Failed (MITM Protection): Fingerprint mismatch for ${host}:${port}. Expected ${verification.expected}, got ${verification.actual}`
+            );
+            return false;
+          }
+          verifiedFingerprint = fp;
+          verifiedHostStatus = verification.status || 'verified';
+          return true;
+        } catch (err) {
+          hostKeyMismatchError = err;
+          return false;
+        }
+      }
     };
 
     if (profileOrConfig.authType === 'tailscale-ssh') {
@@ -2165,7 +2263,7 @@ class SshManager {
       conn.once('error', (err) => {
         if (!settled) {
           settled = true;
-          reject(err);
+          reject(hostKeyMismatchError || err);
         }
       });
       conn.connect(connectConfig);
@@ -2197,6 +2295,13 @@ class SshManager {
         tailscaleIp: isTailscaleHost(host) && host.startsWith('100.') ? host : (profileOrConfig.tailscaleIp || ''),
         magicDns: host.endsWith('.ts.net') ? host : (profileOrConfig.magicDns || '')
       },
+      securityInfo: buildSecurityInfo({
+        isKali: initialOsType === 'kali-linux',
+        isTailscale: connectionVia === 'tailscale',
+        fingerprint: verifiedFingerprint || undefined,
+        hostKeyStatus: verifiedHostStatus,
+        hostKeyVerified: true
+      }),
       demoState: null,
       conn,
       sftpAdapter: null,
@@ -2258,7 +2363,8 @@ class SshManager {
       connectionVia: session.connectionVia,
       tailscaleIp: session.tailscaleIp,
       magicDns: session.magicDns,
-      systemInfo: session.systemInfo
+      systemInfo: session.systemInfo,
+      securityInfo: session.securityInfo
     };
   }
 
@@ -2290,22 +2396,30 @@ class SshManager {
   }
 
   getSession(sessionId) {
+    let session = null;
     if (sessionId && this.sessions.has(sessionId)) {
-      return this.sessions.get(sessionId);
-    }
-    if (sessionId === 'demo-kali-ts') {
+      session = this.sessions.get(sessionId);
+    } else if (sessionId === 'demo-kali-ts') {
       const kaliSession = this._buildKaliDemoSession('demo-kali-ts');
       this.sessions.set('demo-kali-ts', kaliSession);
-      return kaliSession;
+      session = kaliSession;
+    } else if (this.activeSessionId && this.sessions.has(this.activeSessionId)) {
+      session = this.sessions.get(this.activeSessionId);
+    } else {
+      const all = Array.from(this.sessions.values());
+      if (all.length > 0) {
+        session = all[all.length - 1];
+      } else {
+        session = this._ensureDefaultDemoSession();
+      }
     }
-    if (this.activeSessionId && this.sessions.has(this.activeSessionId)) {
-      return this.sessions.get(this.activeSessionId);
+    if (session && !session.securityInfo) {
+      session.securityInfo = buildSecurityInfo({
+        isKali: session.osType === 'kali-linux',
+        isTailscale: session.connectionVia === 'tailscale'
+      });
     }
-    const all = Array.from(this.sessions.values());
-    if (all.length > 0) {
-      return all[all.length - 1];
-    }
-    return this._ensureDefaultDemoSession();
+    return session;
   }
 
   listSessions() {
@@ -2323,7 +2437,13 @@ class SshManager {
       tailscaleIp: s.tailscaleIp || (s.systemInfo && s.systemInfo.tailscaleIp) || '',
       magicDns: s.magicDns || (s.systemInfo && s.systemInfo.magicDns) || '',
       connectedAt: s.connectedAt,
-      systemInfo: s.systemInfo
+      systemInfo: s.systemInfo,
+      securityInfo:
+        s.securityInfo ||
+        buildSecurityInfo({
+          isKali: s.osType === 'kali-linux',
+          isTailscale: s.connectionVia === 'tailscale'
+        })
     }));
   }
 

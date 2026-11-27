@@ -62,6 +62,40 @@ function clearCompletedTransfers() {
 }
 
 // ============================================================================
+// 0. SECURITY PATH SANITIZATION & TRAVERSAL GUARDS
+// ============================================================================
+
+function sanitizeRelativePath(relPath) {
+  const raw = String(relPath ?? '');
+  if (raw.includes('\0')) {
+    throw new Error('Security Error: Null byte in path is not allowed');
+  }
+  const stripped = raw.replace(/^[\/\\]+/, '');
+  const segments = stripped.split(/[\/\\]+/);
+  for (const seg of segments) {
+    if (seg === '..') {
+      throw new Error('Security Error: Path traversal (..) is not allowed');
+    }
+  }
+  const clean = segments.filter((seg) => seg && seg !== '.').join('/');
+  return clean || 'uploaded_file';
+}
+
+function assertSafeLocalPath(p) {
+  if (p === undefined || p === null || (typeof p !== 'string' && typeof p !== 'number')) {
+    throw new Error('Security Error: Valid local path is required');
+  }
+  const str = String(p).trim();
+  if (!str) {
+    throw new Error('Security Error: Valid local path is required');
+  }
+  if (str.includes('\0')) {
+    throw new Error('Security Error: Null byte in local path is not allowed');
+  }
+  return path.resolve(str);
+}
+
+// ============================================================================
 // 1. LOCAL WINDOWS FILESYSTEM OPERATIONS
 // ============================================================================
 
@@ -106,8 +140,11 @@ async function getLocalDrivesAndShortcuts() {
 }
 
 async function listLocalDir(dirPath) {
+  if (dirPath !== undefined && dirPath !== null && String(dirPath).includes('\0')) {
+    throw new Error('Security Error: Null byte in local path is not allowed');
+  }
   const target = dirPath && String(dirPath).trim() ? String(dirPath).trim() : os.homedir();
-  const resolvedPath = path.resolve(target);
+  const resolvedPath = assertSafeLocalPath(target);
   const parsed = path.parse(resolvedPath);
   const parentPath = resolvedPath === parsed.root ? null : path.dirname(resolvedPath);
 
@@ -164,30 +201,27 @@ async function listLocalDir(dirPath) {
 }
 
 async function localMkdir(targetPath) {
-  if (!targetPath) throw new Error('Target path is required');
-  const resolved = path.resolve(String(targetPath));
+  const resolved = assertSafeLocalPath(targetPath);
   await fs.promises.mkdir(resolved, { recursive: true });
   return { path: resolved };
 }
 
 async function localRename(oldPath, newPath) {
   if (!oldPath || !newPath) throw new Error('Both oldPath and newPath are required');
-  const resolvedOld = path.resolve(String(oldPath));
-  const resolvedNew = path.resolve(String(newPath));
+  const resolvedOld = assertSafeLocalPath(oldPath);
+  const resolvedNew = assertSafeLocalPath(newPath);
   await fs.promises.rename(resolvedOld, resolvedNew);
   return { oldPath: resolvedOld, newPath: resolvedNew };
 }
 
 async function localDelete(targetPath) {
-  if (!targetPath) throw new Error('Target path is required');
-  const resolved = path.resolve(String(targetPath));
+  const resolved = assertSafeLocalPath(targetPath);
   await fs.promises.rm(resolved, { recursive: true, force: true });
   return { path: resolved, deleted: true };
 }
 
 async function readLocalFile(targetPath) {
-  if (!targetPath) throw new Error('Target path is required');
-  const resolved = path.resolve(String(targetPath));
+  const resolved = assertSafeLocalPath(targetPath);
   const [content, stat] = await Promise.all([
     fs.promises.readFile(resolved, 'utf8'),
     fs.promises.stat(resolved)
@@ -201,8 +235,7 @@ async function readLocalFile(targetPath) {
 }
 
 async function writeLocalFile(targetPath, content) {
-  if (!targetPath) throw new Error('Target path is required');
-  const resolved = path.resolve(String(targetPath));
+  const resolved = assertSafeLocalPath(targetPath);
   await fs.promises.mkdir(path.dirname(resolved), { recursive: true });
   const data = typeof content === 'string' || Buffer.isBuffer(content) ? content : String(content ?? '');
   await fs.promises.writeFile(resolved, data, typeof data === 'string' ? 'utf8' : undefined);
@@ -219,6 +252,9 @@ async function writeLocalFile(targetPath, content) {
 // ============================================================================
 
 function normalizeRemotePath(p) {
+  if (p !== undefined && p !== null && String(p).includes('\0')) {
+    throw new Error('Security Error: Null byte in path is not allowed');
+  }
   if (!p || !String(p).trim()) return '/home/pi';
   let clean = String(p).trim().replace(/\\/g, '/');
   if (!clean.startsWith('/')) clean = '/' + clean;
@@ -656,12 +692,7 @@ async function uploadBuffers(sessionId, remoteDir, filesArray, onProgress) {
   const records = [];
   for (const fileObj of filesArray || []) {
     const rawName = fileObj.relativePath || fileObj.originalname || fileObj.name || 'uploaded_file';
-    const cleanRel = String(rawName)
-      .replace(/\\/g, '/')
-      .replace(/^\/+/, '')
-      .split('/')
-      .filter((seg) => seg && seg !== '..' && seg !== '.')
-      .join('/');
+    const cleanRel = sanitizeRelativePath(rawName);
 
     const targetRemotePath = path.posix.join(normRemoteDir, cleanRel || 'uploaded_file');
     const parentDir = path.posix.dirname(targetRemotePath);
@@ -715,11 +746,15 @@ async function uploadBuffers(sessionId, remoteDir, filesArray, onProgress) {
 }
 
 async function stageRemoteForNativeDrag(sessionId, remotePath) {
+  const sanitizedRel = sanitizeRelativePath(remotePath);
   const normRemote = normalizeRemotePath(remotePath);
-  const fileName = path.posix.basename(normRemote) || 'pi-file';
-  const stageDir = path.join(os.tmpdir(), 'pipulse-drag');
+  const fileName = path.basename(sanitizedRel) || 'pi-file';
+  const stageDir = path.resolve(os.tmpdir(), 'pipulse-drag');
   await fs.promises.mkdir(stageDir, { recursive: true });
-  const localTempPath = path.join(stageDir, fileName);
+  const localTempPath = assertSafeLocalPath(path.join(stageDir, fileName));
+  if (!localTempPath.startsWith(stageDir + path.sep) && localTempPath !== stageDir) {
+    throw new Error('Security Error: Path traversal (..) is not allowed');
+  }
 
   const buf = await readRemoteFileBuffer(sessionId, normRemote);
   await fs.promises.writeFile(localTempPath, buf);
@@ -732,6 +767,8 @@ async function stageRemoteForNativeDrag(sessionId, remotePath) {
 }
 
 module.exports = {
+  sanitizeRelativePath,
+  assertSafeLocalPath,
   // Local Windows FS
   getLocalDrivesAndShortcuts,
   listLocalDir,

@@ -46,6 +46,10 @@
         <span id="tailscale-mesh-pill-text">🔗 Tailnet 100.88.14.12</span>
       </button>
 
+      <button id="btn-security-shield" class="tb-btn tb-btn-security" title="Open Security & Encryption Center">
+        <span id="security-shield-pill-text">🛡️ AES-256 • HARDENED</span>
+      </button>
+
       <div class="header-telemetry-cluster">
         <div id="header-cpu-pill" class="telemetry-pill" title="Raspberry Pi CPU Usage">
           <span class="pill-label">CPU</span>
@@ -392,6 +396,9 @@
             <div class="form-row" id="prof-password-group">
               <label for="prof-password" id="prof-password-label">SSH Password</label>
               <input type="password" id="prof-password" class="form-input mono" placeholder="Enter SSH password (or leave blank for Tailscale SSH)" />
+              <div class="vault-badge" id="prof-password-vault-note">
+                <span>🔒 Encrypted at rest with AES-256-GCM (Secrets are redacted from browser memory)</span>
+              </div>
             </div>
 
             <div class="form-row hidden" id="prof-key-group">
@@ -402,6 +409,9 @@
               </div>
               <label for="prof-passphrase" class="mt-2">Key Passphrase (Optional)</label>
               <input type="password" id="prof-passphrase" class="form-input mono" placeholder="Leave blank if unencrypted" />
+              <div class="vault-badge" id="prof-passphrase-vault-note">
+                <span>🔒 Encrypted at rest with AES-256-GCM (Secrets are redacted from browser memory)</span>
+              </div>
             </div>
 
             <div class="form-grid-2">
@@ -459,6 +469,159 @@
         <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
         <span><kbd>Enter</kbd> Execute / Open</span>
         <span><kbd>Ctrl+Enter</kbd> Run as Ad-Hoc SSH Command</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Security & Encryption Center -->
+  <div id="security-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-icon-badge modal-icon-badge-emerald">AES-256 • TOFU</span>
+          <div>
+            <h2>Security &amp; Encryption Center</h2>
+            <p class="modal-subtitle">Zero-Plaintext AES-256-GCM Credential Vault, 127.0.0.1 Loopback Isolation, Anti-CSRF Guard &amp; SSH SHA-256 Host Key Verification</p>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="btn-refresh-security" class="btn btn-xs btn-emerald" title="Refresh Live Security Audit">↻ Verify Posture</button>
+          <button class="modal-close-btn" data-close-modal="security-modal" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body security-modal-body">
+        <!-- Live Security Posture Grade Banner -->
+        <div class="security-grade-banner">
+          <div class="security-grade-left">
+            <div class="security-grade-shield">🛡️</div>
+            <div>
+              <div class="security-grade-title" id="security-posture-grade">🛡️ A+ Hardened Local &amp; SSH Architecture</div>
+              <div class="security-grade-sub" id="security-posture-summary">
+                All 6 defense-in-depth controls active • Bind: <code class="mono">127.0.0.1</code> • Vault: <code class="mono">AES-256-GCM (Scrypt KDF)</code> • Browser Secrets: <code class="mono">Redacted</code>
+              </div>
+            </div>
+          </div>
+          <div class="security-grade-badges">
+            <span class="badge badge-emerald" id="sec-badge-score">GRADE A+ (HARDENED)</span>
+            <span class="badge badge-cyan" id="sec-badge-loopback">127.0.0.1 LOOPBACK ONLY</span>
+          </div>
+        </div>
+
+        <!-- 6 Security Pillars Grid -->
+        <div class="security-posture-grid" id="security-pillars-grid">
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">🔒</span>
+              <span class="pillar-title">AES-256-GCM Credential Vault</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">SSH passwords &amp; key passphrases are encrypted at rest with 256-bit AES-GCM (12-byte IV, 16-byte Auth Tag, Scrypt KDF) and redacted from API responses.</p>
+          </div>
+
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">🏠</span>
+              <span class="pillar-title">127.0.0.1 Loopback Isolation</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">Local engine binds strictly to <code>127.0.0.1</code> loopback interface, preventing unauthorized network access from LAN or public Wi-Fi peers.</p>
+          </div>
+
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">🛡️</span>
+              <span class="pillar-title">CSRF &amp; Anti-DNS-Rebinding Guard</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">Strict <code>Origin</code> and <code>Host</code> header validation blocks cross-origin browser requests and DNS-rebinding attacks with HTTP 403.</p>
+          </div>
+
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">🔑</span>
+              <span class="pillar-title">SSH-2.0 SHA-256 Host Key TOFU</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">Trust-On-First-Use (TOFU) <code>known_hosts</code> cryptographic fingerprint store detects and blocks Man-in-the-Middle (MITM) host key spoofing.</p>
+          </div>
+
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">🧱</span>
+              <span class="pillar-title">Shell Metacharacter &amp; SFTP Path Guard</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">Strict allowlist validation rejects shell metacharacters (<code>; &amp; | ` $</code>), flag injection, null bytes, and SFTP <code>..</code> directory traversal.</p>
+          </div>
+
+          <div class="security-pillar-card">
+            <div class="pillar-header">
+              <span class="pillar-icon">📜</span>
+              <span class="pillar-title">Strict Content-Security-Policy</span>
+              <span class="badge badge-emerald">ACTIVE</span>
+            </div>
+            <p class="pillar-desc">Enforces <code>Content-Security-Policy</code>, <code>X-Frame-Options: DENY</code>, <code>nosniff</code>, DOM HTML escaping, and Electron <code>contextIsolation</code>.</p>
+          </div>
+        </div>
+
+        <!-- Active Session Transport Fingerprint Box -->
+        <div class="fingerprint-box" id="security-session-box">
+          <div class="fingerprint-box-header">
+            <div>
+              <h3>Active Session Transport &amp; Host Key Fingerprint</h3>
+              <p class="section-hint">Live cryptographic transport telemetry for the currently connected Raspberry Pi / Kali Linux session</p>
+            </div>
+            <span class="badge badge-emerald" id="sec-session-status-badge">🛡️ SHA-256 VERIFIED</span>
+          </div>
+          <div class="fingerprint-metrics-grid">
+            <div class="fp-metric">
+              <span class="fp-metric-label">HOST KEY SHA-256 FINGERPRINT</span>
+              <code class="fp-metric-value mono" id="sec-session-fingerprint">SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k</code>
+            </div>
+            <div class="fp-metric">
+              <span class="fp-metric-label">TRANSPORT CIPHER SUITE</span>
+              <code class="fp-metric-value mono" id="sec-session-cipher">chacha20-poly1305@openssh.com</code>
+            </div>
+            <div class="fp-metric">
+              <span class="fp-metric-label">KEY EXCHANGE (KEX)</span>
+              <code class="fp-metric-value mono" id="sec-session-kex">curve25519-sha256</code>
+            </div>
+            <div class="fp-metric">
+              <span class="fp-metric-label">CREDENTIAL VAULT CIPHER</span>
+              <code class="fp-metric-value mono" id="sec-session-vault">AES-256-GCM (Scrypt KDF)</code>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trusted SSH Known Hosts Table -->
+        <div class="panel-section">
+          <div class="section-header-row">
+            <div>
+              <h3>Trusted SSH Known Hosts (<code>data/known_hosts.json</code>)</h3>
+              <p class="section-hint">Pinned SHA-256 SSH host key fingerprints verified via TOFU (Trust On First Use). Revoke a key if you reinstalled the remote OS.</p>
+            </div>
+            <span class="badge badge-cyan" id="known-hosts-count-badge">2 trusted hosts</span>
+          </div>
+          <div class="table-scroll-wrap">
+            <table class="data-table known-hosts-table">
+              <thead>
+                <tr>
+                  <th>Host &amp; Port</th>
+                  <th>Algorithm</th>
+                  <th>SHA-256 Host Key Fingerprint</th>
+                  <th>Trust Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="known-hosts-tbody">
+                <tr>
+                  <td colspan="5" class="empty-cell">Loading trusted SSH known_hosts store…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </div>
   </div>

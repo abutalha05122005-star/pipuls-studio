@@ -5,14 +5,15 @@
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/abutalha05122005-star/pipuls-studio/releases)
 [![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
 [![Tailscale Mesh & Kali Linux VM](https://img.shields.io/badge/Tailscale%20Mesh-Kali%20Linux%20VM%20%26%20100.x.y.z-06b6d4?style=for-the-badge&logo=tailscale&logoColor=white)](#6--tailscale-mesh-vpn--kali-linux-vm-netsec-studio-new-in-v110)
+[![Security: AES-256-GCM + A+ Hardened](https://img.shields.io/badge/Security-AES--256--GCM%20%2B%20TOFU%20SHA--256-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#7-️-security--hardening-architecture-new-in-v120)
 [![Native Executable: PiPulseStudio.exe](https://img.shields.io/badge/Launcher-Native%20Win32%20.EXE-ff2a6d?style=for-the-badge&logo=dotnet&logoColor=white)](#-getting-started--installation)
 [![Engine: Node.js + SSH2 + SFTP](https://img.shields.io/badge/Engine-Node.js%20%2B%20SSH2%20%2B%20WS%20PTY-10b981?style=for-the-badge&logo=node.js&logoColor=white)](#-system-architecture)
-[![Integration Tests: 34/34 Passing](https://img.shields.io/badge/Tests-34%2F34%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
+[![Integration Tests: 38/38 Passing](https://img.shields.io/badge/Tests-38%2F38%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
-**The all-in-one native Windows desktop cockpit for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
+**The all-in-one native Windows desktop cockpit for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, AES-256-GCM encrypted credential vault, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
 
-[⬇️ **Download `PiPulseStudio.exe` (v1.1.0 Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
+[⬇️ **Download `PiPulseStudio.exe` (Latest Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🛡️ **Security Architecture**](#7-️-security--hardening-architecture-new-in-v120) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
 
 </div>
 
@@ -111,6 +112,19 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
   - Supports full Kali NetSec & Tailscale CLI workflows (`tailscale status`, `tailscale netcheck`, `nmap -sV`, `nikto`, `gobuster`, `hydra`, `msfconsole`, `searchsploit`, `tcpdump`, `ss -tulnp`, `ufw status`) plus automatic **Virtual Hardware Emulation Mode** on the 40-Pin GPIO deck.
 - **Kali Linux Port & Service Recon Scanner (`POST /api/netsec/audit`)**:
   - Run **Quick Top Ports** or **Service & Banner Audit** Nmap/socket scans against any Tailnet peer or LAN target directly from System Studio and inspect structured open-port tables alongside raw console output.
+
+### 7. 🛡️ Security & Hardening Architecture *(New in v1.2.0)*
+- **AES-256-GCM Encrypted Credential Vault (`data/profiles.json`)**:
+  - Saved passwords and SSH private key passphrases are encrypted at rest with **AES-256-GCM** (`enc:gcm:v1:<iv>:<authTag>:<ciphertext>`) using a 256-bit key derived via `crypto.scryptSync` from `data/.vault.key` and local host identity.
+  - All API responses (`GET /api/profiles`, `POST /api/profiles`) redact secrets (`password: ""`, `hasPassword: true`) so credentials never sit in browser memory.
+- **127.0.0.1 Loopback Isolation & Anti-CSRF / Anti-DNS-Rebinding Guard**:
+  - The backend control engine binds strictly to `127.0.0.1:3847` and validates `Host` and `Origin` headers on every REST and WebSocket (`/ws`) request, blocking cross-origin CSRF or DNS-rebinding attempts with `HTTP 403 Forbidden`.
+- **SSH-2.0 Host Key Verification (TOFU `SHA-256` Fingerprint Vault)**:
+  - Verifies and records remote SSH host key `SHA-256` fingerprints (`data/known_hosts.json`) on first connection and aborts if a remote host key changes unexpectedly (MITM protection), with live key inspection and revocation in the **`🛡️ AES-256 • HARDENED` Security Center**.
+- **Shell Metacharacter & SFTP Path Traversal Prevention**:
+  - Enforces strict identifier allowlists, integer bounds, flag-injection blocking, and single-quote shell escaping across all remote SSH operational helpers (`pi-ops.js`), plus `..` and null-byte path traversal sanitization on SFTP uploads and native drag staging (`sftp-transfer.js`).
+- **Strict Content-Security-Policy (CSP) & Hardened Desktop Sandbox**:
+  - Serves strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin` headers alongside a sandboxed Electron `contextIsolation: true` renderer.
 
 ---
 
@@ -217,13 +231,15 @@ npm run build:exe
 | `/api/tailscale/ping` | `POST` | Ping a Tailscale peer over WireGuard P2P / DERP and measure latency |
 | `/api/tailscale/enable-ssh` | `POST` | Enable Tailscale SSH (`sudo tailscale up --ssh`) on the active node |
 | `/api/netsec/audit` | `POST` | Run Kali Linux Nmap / socket port & service recon audit against a target IP/host |
+| `/api/security/status` | `GET` | Live `A+ (Hardened)` security posture report, active session `SHA256` fingerprint & `known_hosts` vault |
+| `/api/security/known-hosts/:id` | `DELETE` | Revoke / reset a trusted SSH host key fingerprint from `data/known_hosts.json` |
 | `ws://127.0.0.1:3847/ws` | `WebSocket` | Full-duplex interactive ANSI/xterm PTY shell & live telemetry stream |
 
 ---
 
 ## 🧪 Verification & Testing
 
-Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **34/34** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
+Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **38/38** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, AES-256-GCM credential vault encryption, CSRF/command-injection guards, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
 
 ```powershell
 npm test
@@ -267,10 +283,10 @@ pipuls-studio/
 │       ├── PiPulseLauncher.cs        # C# Win32 Native Launcher + System Tray + Single-Instance Guard
 │       └── generate-icon.js          # Programmatic Multi-Res ICO & PNG Asset Generator
 ├── tests/
-│   └── verify-all.js                 # 34-Check End-to-End Integration Test Suite (Pi 5 + Tailscale + Kali VM)
-├── CHANGELOG.md                      # Release History & v1.1.0 / v1.0.0 Notes
+│   └── verify-all.js                 # 38-Check End-to-End Integration & Security Verification Suite
+├── CHANGELOG.md                      # Release History & v1.2.0 / v1.1.0 / v1.0.0 Notes
 ├── CONTRIBUTING.md                   # Developer Setup & Build Guide
-├── SECURITY.md                       # Loopback & SSH2 Security Architecture
+├── SECURITY.md                       # A+ Hardened Loopback, AES-256-GCM Vault & SSH2 Security Policy
 └── LICENSE                           # MIT License
 ```
 

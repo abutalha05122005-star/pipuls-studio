@@ -85,7 +85,8 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function formatBytes(bytes, isDirectory) {
@@ -450,6 +451,7 @@
         overflow: hidden;
         min-height: 0;
         height: 100%;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
         transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
       }
       .pifiles-pane.dropzone-active {
@@ -828,12 +830,12 @@
         >
           <td>
             <div class="pifiles-name-cell ${item.isDirectory ? 'is-dir' : ''}">
-              <span>${getFileIcon(item)}</span>
+              <span>${escapeHtml(getFileIcon(item))}</span>
               <span>${escapeHtml(item.name)}</span>
             </div>
           </td>
-          <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${formatBytes(item.size, item.isDirectory)}</td>
-          <td style="color:#64748b;font-size:11px;">${formatDate(item.modifiedMs)}</td>
+          <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${escapeHtml(formatBytes(item.size, item.isDirectory))}</td>
+          <td style="color:#64748b;font-size:11px;">${escapeHtml(formatDate(item.modifiedMs))}</td>
           <td style="text-align:right;">
             <button type="button" class="pifiles-btn pifiles-local-upload-one" data-path="${escapeHtml(item.path)}" title="Upload to Raspberry Pi">Upload &rarr;</button>
           </td>
@@ -887,15 +889,15 @@
         >
           <td>
             <div class="pifiles-name-cell ${item.isDirectory ? 'is-dir' : ''}">
-              <span>${getFileIcon(item)}</span>
+              <span>${escapeHtml(getFileIcon(item))}</span>
               <span>${escapeHtml(item.name)}</span>
             </div>
           </td>
           <td style="font-family:monospace;font-size:11px;color:#38bdf8;" title="Click Chmod to modify permissions">
             ${escapeHtml(perms)} <span style="color:#64748b;">(${escapeHtml(octal)})</span>
           </td>
-          <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${formatBytes(item.size, item.isDirectory)}</td>
-          <td style="color:#64748b;font-size:11px;">${formatDate(item.modifiedMs)}</td>
+          <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${escapeHtml(formatBytes(item.size, item.isDirectory))}</td>
+          <td style="color:#64748b;font-size:11px;">${escapeHtml(formatDate(item.modifiedMs))}</td>
           <td style="text-align:right;">
             <div style="display:inline-flex;gap:3px;">
               ${
@@ -1830,8 +1832,8 @@
               <div style="display:flex;align-items:center;justify-content:space-between;background:#060911;padding:10px 12px;border-radius:8px;border:1px solid #1e293b;">
                 <div>
                   <span style="font-size:11px;color:#64748b;text-transform:uppercase;">Live Preview:</span>
-                  <code style="font-size:14px;font-weight:700;color:#10b981;margin-left:8px;">0${octal}</code>
-                  <code style="font-size:12.5px;color:#38bdf8;margin-left:8px;">${symbolic}</code>
+                  <code style="font-size:14px;font-weight:700;color:#10b981;margin-left:8px;">0${escapeHtml(octal)}</code>
+                  <code style="font-size:12.5px;color:#38bdf8;margin-left:8px;">${escapeHtml(symbolic)}</code>
                 </div>
                 <div style="display:flex;gap:4px;">
                   <button type="button" class="pifiles-btn" data-preset="755">755</button>
@@ -1842,7 +1844,7 @@
 
               <div style="display:flex;justify-content:flex-end;gap:8px;">
                 <button type="button" class="pifiles-btn" id="pifiles-chmod-cancel">Cancel</button>
-                <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-chmod-apply">Apply chmod ${octal}</button>
+                <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-chmod-apply">Apply chmod ${escapeHtml(octal)}</button>
               </div>
             </div>
           </div>

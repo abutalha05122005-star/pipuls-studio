@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
@@ -6,6 +7,40 @@ const DATA_DIR = path.resolve(__dirname, '../../data');
 const PROFILES_FILE = path.join(DATA_DIR, 'profiles.json');
 const SNIPPETS_FILE = path.join(DATA_DIR, 'snippets.json');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
+const KNOWN_HOSTS_FILE = path.join(DATA_DIR, 'known_hosts.json');
+const VAULT_KEY_FILE = path.join(DATA_DIR, '.vault.key');
+
+const ENC_PREFIX = 'enc:gcm:v1:';
+let cachedDerivedKey = null;
+
+const DEFAULT_KNOWN_HOSTS = [
+  {
+    id: 'kh-demo-pi5',
+    host: 'raspberrypi.local',
+    port: 22,
+    hostPort: 'raspberrypi.local:22',
+    keyType: 'ed25519',
+    algorithm: 'ssh-ed25519',
+    fingerprint: 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k=',
+    status: 'verified',
+    trusted: true,
+    firstSeen: Date.now() - 86400000,
+    lastVerified: Date.now()
+  },
+  {
+    id: 'kh-demo-kali-ts',
+    host: '100.104.28.64',
+    port: 22,
+    hostPort: '100.104.28.64:22',
+    keyType: 'ed25519',
+    algorithm: 'ssh-ed25519',
+    fingerprint: 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK=',
+    status: 'verified',
+    trusted: true,
+    firstSeen: Date.now() - 86400000,
+    lastVerified: Date.now()
+  }
+];
 
 const DEFAULT_PROFILES = [
   {
@@ -336,6 +371,64 @@ function ensureDataDir() {
   }
 }
 
+function getVaultKey() {
+  if (cachedDerivedKey) return cachedDerivedKey;
+  ensureDataDir();
+  let masterHex = '';
+  if (fs.existsSync(VAULT_KEY_FILE)) {
+    try {
+      masterHex = fs.readFileSync(VAULT_KEY_FILE, 'utf8').trim();
+    } catch (_) {
+      masterHex = '';
+    }
+  }
+  if (!masterHex || masterHex.length < 32) {
+    masterHex = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(VAULT_KEY_FILE, masterHex, { encoding: 'utf8', mode: 0o600 });
+  }
+  let username = 'pipulse';
+  try {
+    username = os.userInfo().username || 'pipulse';
+  } catch (_) {}
+  const salt = `pipulse-vault-v1:${os.hostname()}:${username}`;
+  cachedDerivedKey = crypto.scryptSync(masterHex, salt, 32);
+  return cachedDerivedKey;
+}
+
+function encryptSecret(plaintext) {
+  if (plaintext === undefined || plaintext === null) return '';
+  const str = String(plaintext);
+  if (!str || str.startsWith(ENC_PREFIX)) return str;
+  const key = getVaultKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(str, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${ENC_PREFIX}${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptSecret(value) {
+  if (value === undefined || value === null) return '';
+  const str = String(value);
+  if (!str) return '';
+  if (!str.startsWith(ENC_PREFIX)) return str;
+  try {
+    const rest = str.slice(ENC_PREFIX.length);
+    const parts = rest.split(':');
+    if (parts.length < 3) return '';
+    const iv = Buffer.from(parts[0], 'hex');
+    const tag = Buffer.from(parts[1], 'hex');
+    const encrypted = Buffer.from(parts.slice(2).join(':'), 'hex');
+    const key = getVaultKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch (_) {
+    return '';
+  }
+}
+
 function readJsonFile(filePath, defaultData) {
   ensureDataDir();
   if (!fs.existsSync(filePath)) {
@@ -407,7 +500,7 @@ function normalizeProfileObject(profile, existing = {}) {
   };
 }
 
-function getProfiles() {
+function loadRawVaultProfiles() {
   const list = readJsonFile(PROFILES_FILE, DEFAULT_PROFILES);
   const profiles = Array.isArray(list) ? list : [...DEFAULT_PROFILES];
   let dirty = false;
@@ -434,23 +527,93 @@ function getProfiles() {
     }
   }
 
-  const normalizedList = profiles.map((p) => normalizeProfileObject(p, p));
+  const normalizedList = profiles.map((p) => {
+    const norm = normalizeProfileObject(p, p);
+    if (norm.password && !String(norm.password).startsWith(ENC_PREFIX)) {
+      norm.password = encryptSecret(norm.password);
+      dirty = true;
+    }
+    if (norm.passphrase && !String(norm.passphrase).startsWith(ENC_PREFIX)) {
+      norm.passphrase = encryptSecret(norm.passphrase);
+      dirty = true;
+    }
+    return norm;
+  });
+
   if (dirty) {
     writeJsonFile(PROFILES_FILE, normalizedList);
   }
   return normalizedList;
 }
 
+function formatProfileForOutput(rawProfile, { includeSecrets = false } = {}) {
+  const decryptedPassword = decryptSecret(rawProfile.password || '');
+  const decryptedPassphrase = decryptSecret(rawProfile.passphrase || '');
+  return {
+    ...rawProfile,
+    hasPassword: Boolean(decryptedPassword),
+    hasPassphrase: Boolean(decryptedPassphrase),
+    vaultEncrypted: true,
+    password: includeSecrets ? decryptedPassword : '',
+    passphrase: includeSecrets ? decryptedPassphrase : ''
+  };
+}
+
+function getProfiles({ includeSecrets = false } = {}) {
+  const rawList = loadRawVaultProfiles();
+  return rawList.map((p) => formatProfileForOutput(p, { includeSecrets }));
+}
+
+function getProfileWithSecrets(id) {
+  if (!id) return null;
+  const rawList = loadRawVaultProfiles();
+  const found = rawList.find((p) => p.id === id);
+  if (!found) return null;
+  return formatProfileForOutput(found, { includeSecrets: true });
+}
+
 function saveProfile(profile) {
   if (!profile || typeof profile !== 'object') {
     throw new Error('Invalid profile object');
   }
-  const profiles = getProfiles();
+  const profiles = loadRawVaultProfiles();
   const id = profile.id || `pi-${crypto.randomBytes(4).toString('hex')}`;
   const idx = profiles.findIndex((p) => p.id === id);
   const existing = idx >= 0 ? profiles[idx] : {};
 
-  const normalized = normalizeProfileObject({ ...profile, id }, existing);
+  let nextPassword;
+  if (profile.clearPassword === true) {
+    nextPassword = '';
+  } else if (
+    idx >= 0 &&
+    (profile.password === undefined || profile.password === '' || profile.password === '••••••••')
+  ) {
+    nextPassword = existing.password || '';
+  } else {
+    nextPassword = profile.password && profile.password !== '••••••••' ? encryptSecret(profile.password) : '';
+  }
+
+  let nextPassphrase;
+  if (profile.clearPassphrase === true) {
+    nextPassphrase = '';
+  } else if (
+    idx >= 0 &&
+    (profile.passphrase === undefined || profile.passphrase === '' || profile.passphrase === '••••••••')
+  ) {
+    nextPassphrase = existing.passphrase || '';
+  } else {
+    nextPassphrase = profile.passphrase && profile.passphrase !== '••••••••' ? encryptSecret(profile.passphrase) : '';
+  }
+
+  const normalized = normalizeProfileObject(
+    {
+      ...profile,
+      id,
+      password: nextPassword ? encryptSecret(nextPassword) : '',
+      passphrase: nextPassphrase ? encryptSecret(nextPassphrase) : ''
+    },
+    existing
+  );
 
   if (idx >= 0) {
     profiles[idx] = { ...existing, ...normalized };
@@ -458,13 +621,82 @@ function saveProfile(profile) {
     profiles.push(normalized);
   }
   writeJsonFile(PROFILES_FILE, profiles);
-  return normalized;
+  return formatProfileForOutput(normalized, { includeSecrets: false });
 }
 
 function deleteProfile(id) {
-  const profiles = getProfiles();
+  const profiles = loadRawVaultProfiles();
   const filtered = profiles.filter((p) => p.id !== id);
   writeJsonFile(PROFILES_FILE, filtered);
+  return filtered.map((p) => formatProfileForOutput(p, { includeSecrets: false }));
+}
+
+function getKnownHosts() {
+  const list = readJsonFile(KNOWN_HOSTS_FILE, DEFAULT_KNOWN_HOSTS);
+  return Array.isArray(list) ? list : [...DEFAULT_KNOWN_HOSTS];
+}
+
+function verifyOrRecordHostKey({ host, port = 22, algorithm = 'ssh-ed25519', fingerprint } = {}) {
+  const cleanHost = String(host || 'raspberrypi.local').trim().toLowerCase();
+  const numPort = Number(port) || 22;
+  const hostPort = `${cleanHost}:${numPort}`;
+  const cleanFp = String(fingerprint || '').trim();
+  const normFp = (fp) => String(fp || '').trim().replace(/=+$/, '');
+
+  const hosts = getKnownHosts();
+  const existing = hosts.find(
+    (h) =>
+      (h.host && String(h.host).toLowerCase() === cleanHost && Number(h.port || 22) === numPort) ||
+      (h.hostPort && String(h.hostPort).toLowerCase() === hostPort)
+  );
+
+  if (existing) {
+    if (!cleanFp || normFp(existing.fingerprint) === normFp(cleanFp)) {
+      existing.lastVerified = Date.now();
+      existing.status = 'verified';
+      existing.trusted = true;
+      writeJsonFile(KNOWN_HOSTS_FILE, hosts);
+      return {
+        trusted: true,
+        status: 'verified',
+        entry: existing
+      };
+    }
+    return {
+      trusted: false,
+      status: 'mismatch',
+      expected: existing.fingerprint,
+      actual: cleanFp,
+      entry: existing
+    };
+  }
+
+  const entry = {
+    id: `kh-${crypto.randomBytes(4).toString('hex')}`,
+    host: cleanHost,
+    port: numPort,
+    hostPort,
+    keyType: String(algorithm || 'ssh-ed25519').replace(/^ssh-/, ''),
+    algorithm: algorithm || 'ssh-ed25519',
+    fingerprint: cleanFp || 'SHA256:pPulseTofuRecordedHostKey',
+    status: 'recorded-first-use',
+    trusted: true,
+    firstSeen: Date.now(),
+    lastVerified: Date.now()
+  };
+  hosts.push(entry);
+  writeJsonFile(KNOWN_HOSTS_FILE, hosts);
+  return {
+    trusted: true,
+    status: 'recorded-first-use',
+    entry
+  };
+}
+
+function removeKnownHost(id) {
+  const hosts = getKnownHosts();
+  const filtered = hosts.filter((h) => h.id !== id && h.hostPort !== id && h.host !== id);
+  writeJsonFile(KNOWN_HOSTS_FILE, filtered);
   return filtered;
 }
 
@@ -551,18 +783,26 @@ function clearHistory() {
   return [];
 }
 
-// Initialize and seed files on module load
+// Initialize and seed files on module load (also encrypts any legacy plaintext secrets on disk)
 ensureDataDir();
-getProfiles();
+getVaultKey();
+loadRawVaultProfiles();
+getKnownHosts();
 getSnippets();
 if (!fs.existsSync(HISTORY_FILE)) {
   writeJsonFile(HISTORY_FILE, []);
 }
 
 module.exports = {
+  encryptSecret,
+  decryptSecret,
   getProfiles,
+  getProfileWithSecrets,
   saveProfile,
   deleteProfile,
+  getKnownHosts,
+  verifyOrRecordHostKey,
+  removeKnownHost,
   getSnippets,
   saveSnippet,
   deleteSnippet,

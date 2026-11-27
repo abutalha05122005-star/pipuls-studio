@@ -2,6 +2,12 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+function isValidHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return trimmed.startsWith('http://') || trimmed.startsWith('https://');
+}
+
 const piDesktop = {
   isElectron: true,
 
@@ -11,9 +17,24 @@ const piDesktop = {
   togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
   isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
 
-  revealInExplorer: (filePath) => ipcRenderer.invoke('shell:reveal-in-explorer', filePath),
-  openPath: (filePath) => ipcRenderer.invoke('shell:open-path', filePath),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+  revealInExplorer: (filePath) => {
+    if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
+      return Promise.resolve({ ok: false, error: 'Invalid file path' });
+    }
+    return ipcRenderer.invoke('shell:reveal-in-explorer', filePath);
+  },
+  openPath: (filePath) => {
+    if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
+      return Promise.resolve({ ok: false, error: 'Invalid file path' });
+    }
+    return ipcRenderer.invoke('shell:open-path', filePath);
+  },
+  openExternal: (url) => {
+    if (!isValidHttpUrl(url)) {
+      return Promise.resolve({ ok: false, error: 'Only http:// and https:// URLs are permitted' });
+    }
+    return ipcRenderer.invoke('shell:open-external', url.trim());
+  },
 
   pickFiles: (options = {}) => ipcRenderer.invoke('dialog:pick-files', options),
   pickKey: () => ipcRenderer.invoke('dialog:pick-key'),

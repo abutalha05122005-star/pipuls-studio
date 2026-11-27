@@ -3,6 +3,31 @@ const sshManagerMod = require('./ssh-manager');
 const sshManager = sshManagerMod.sshManager || sshManagerMod;
 const lanScannerMod = require('./lan-scanner');
 
+// ============================================================================
+// 0. SECURITY VALIDATION & SHELL ARGUMENT ESCAPING
+// ============================================================================
+
+const SHELL_METACHAR_REGEX = /[;&|`$()<>\r\n\0]/;
+
+function escapeShellArg(val) {
+  const str = String(val ?? '');
+  if (str.includes('\0')) {
+    throw new Error('Null byte not permitted in shell argument');
+  }
+  return `'${str.replace(/'/g, "'\\''")}'`;
+}
+
+function assertSafeIdentifier(val, name = 'identifier', regex = /^[a-zA-Z0-9._@-]{1,128}$/) {
+  if (val === undefined || val === null) {
+    throw new Error(`Invalid or unsafe ${name}`);
+  }
+  const str = String(val);
+  if (!str || SHELL_METACHAR_REGEX.test(str) || !regex.test(str)) {
+    throw new Error(`Invalid or unsafe ${name}`);
+  }
+  return str;
+}
+
 // Physical 40-Pin Raspberry Pi J8 Header Layout (Pin 1..40)
 const BASE_40_PIN_HEADER = [
   { pin: 1, name: '3.3V Power', type: 'power3v3', bcm: null, fnLabel: 'DC 3.3V' },
@@ -635,9 +660,10 @@ async function getGpioHeader(sessionId) {
   });
 }
 
-async function setGpioPin(sessionId, { bcm, mode, value, pull }) {
+async function setGpioPin(sessionId, { bcm, mode, value, pull } = {}) {
+  const bcmStr = String(bcm ?? '').trim();
   const bcmNum = Number(bcm);
-  if (Number.isNaN(bcmNum) || bcmNum < 0 || bcmNum > 27) {
+  if (!/^\d+$/.test(bcmStr) || !Number.isInteger(bcmNum) || bcmNum < 0 || bcmNum > 27) {
     throw new Error(`Invalid BCM pin number: ${bcm}`);
   }
 
@@ -645,19 +671,27 @@ async function setGpioPin(sessionId, { bcm, mode, value, pull }) {
   const current = getPinStateFromDemo(ds, bcmNum);
 
   if (mode !== undefined && mode !== null) {
-    const cleanMode = String(mode).toUpperCase();
-    if (['IN', 'OUT', 'ALT0', 'ALT1', 'PWM'].includes(cleanMode)) {
-      current.mode = cleanMode;
+    const cleanMode = String(mode).toUpperCase().trim();
+    if (!['IN', 'OUT', 'ALT0'].includes(cleanMode)) {
+      throw new Error(`Invalid or unsafe GPIO mode: ${mode}`);
     }
+    current.mode = cleanMode;
   }
   if (value !== undefined && value !== null) {
+    if (
+      typeof value !== 'boolean' &&
+      (!['0', '1'].includes(String(value).trim()) || ![0, 1].includes(Number(value)))
+    ) {
+      throw new Error(`Invalid or unsafe GPIO value: ${value}`);
+    }
     current.value = Number(value) ? 1 : 0;
   }
   if (pull !== undefined && pull !== null) {
-    const cleanPull = String(pull).toUpperCase();
-    if (['UP', 'DOWN', 'NONE'].includes(cleanPull)) {
-      current.pull = cleanPull;
+    const cleanPull = String(pull).toUpperCase().trim();
+    if (!['NONE', 'UP', 'DOWN'].includes(cleanPull)) {
+      throw new Error(`Invalid or unsafe GPIO pull: ${pull}`);
     }
+    current.pull = cleanPull;
   }
 
   if (isRealSsh(sessionId)) {
@@ -755,14 +789,21 @@ async function getProcesses(sessionId) {
 }
 
 async function killProcess(sessionId, pid, signal = 'TERM') {
+  const pidStr = String(pid ?? '').trim();
   const numPid = Number(pid);
-  if (!numPid || Number.isNaN(numPid)) {
-    throw new Error('Valid PID is required');
+  if (!Number.isInteger(numPid) || numPid <= 0 || !/^\d+$/.test(pidStr)) {
+    throw new Error('Invalid or unsafe PID: must be a positive integer');
   }
-  const cleanSig = String(signal || 'TERM').toUpperCase().replace(/^SIG/, '');
+  const cleanSig = String(signal ?? 'TERM').toUpperCase().trim().replace(/^SIG/, '');
+  if (!['TERM', 'KILL', 'INT', 'HUP', 'STOP', 'CONT', '15', '9'].includes(cleanSig)) {
+    throw new Error(`Invalid or unsafe signal: ${signal}`);
+  }
 
   if (isRealSsh(sessionId)) {
-    await sshManager.execCommand(sessionId, `sudo kill -s ${cleanSig} ${numPid} 2>/dev/null || kill -s ${cleanSig} ${numPid}`);
+    await sshManager.execCommand(
+      sessionId,
+      `sudo kill -s ${escapeShellArg(cleanSig)} ${numPid} 2>/dev/null || kill -s ${escapeShellArg(cleanSig)} ${numPid}`
+    );
     return { killed: numPid, signal: cleanSig };
   }
 
@@ -935,21 +976,25 @@ async function getServices(sessionId) {
 }
 
 async function controlService(sessionId, serviceName, action) {
+  const cleanService = assertSafeIdentifier(serviceName, 'serviceName', /^[a-zA-Z0-9_.@-]{1,128}$/);
+  if (cleanService.startsWith('-')) {
+    throw new Error('Invalid or unsafe serviceName');
+  }
   const cleanAction = String(action || '').toLowerCase().trim();
-  if (!['start', 'stop', 'restart', 'enable', 'disable'].includes(cleanAction)) {
+  if (!['start', 'stop', 'restart', 'enable', 'disable', 'status'].includes(cleanAction)) {
     throw new Error(`Unsupported service action: ${action}`);
   }
 
   if (isRealSsh(sessionId)) {
-    const unit = String(serviceName).endsWith('.service') ? serviceName : `${serviceName}.service`;
-    await sshManager.execCommand(sessionId, `sudo systemctl ${cleanAction} ${unit}`);
+    const unit = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
+    await sshManager.execCommand(sessionId, `sudo systemctl ${escapeShellArg(cleanAction)} ${escapeShellArg(unit)}`);
   }
 
   const ds = getEffectiveDemoState(sessionId);
   const list = ensureDemoServices(ds);
-  let svc = findServiceEntry(list, serviceName);
+  let svc = findServiceEntry(list, cleanService);
   if (!svc) {
-    const unitName = String(serviceName).endsWith('.service') ? serviceName : `${serviceName}.service`;
+    const unitName = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
     svc = {
       name: unitName,
       description: `${unitName} managed service`,
@@ -1002,14 +1047,19 @@ async function controlService(sessionId, serviceName, action) {
 }
 
 async function getServiceLogs(sessionId, serviceName) {
+  const cleanService = assertSafeIdentifier(serviceName, 'serviceName', /^[a-zA-Z0-9_.@-]{1,128}$/);
+  if (cleanService.startsWith('-')) {
+    throw new Error('Invalid or unsafe serviceName');
+  }
+
   if (isRealSsh(sessionId)) {
     try {
-      const unit = String(serviceName).endsWith('.service') ? serviceName : `${serviceName}.service`;
-      const res = await sshManager.execCommand(sessionId, `journalctl -u ${unit} -n 50 --no-pager`);
+      const unit = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
+      const res = await sshManager.execCommand(sessionId, `journalctl -u ${escapeShellArg(unit)} -n 50 --no-pager`);
       const text = (res.stdout || '').trim();
       if (text) {
         return {
-          service: serviceName,
+          service: cleanService,
           logs: text,
           lines: text.split(/\r?\n/)
         };
@@ -1019,15 +1069,15 @@ async function getServiceLogs(sessionId, serviceName) {
 
   const ds = getEffectiveDemoState(sessionId);
   const list = ensureDemoServices(ds);
-  const svc = findServiceEntry(list, serviceName);
+  const svc = findServiceEntry(list, cleanService);
   const lines = svc
     ? Array.isArray(svc.logs)
       ? svc.logs
       : String(svc.logs || '').split(/\r?\n/)
-    : [`No journal entries found for ${serviceName}`];
+    : [`No journal entries found for ${cleanService}`];
 
   return {
-    service: svc ? svc.name : serviceName,
+    service: svc ? svc.name : cleanService,
     logs: lines.join('\n'),
     lines
   };
@@ -1182,8 +1232,10 @@ async function getRaspiConfig(sessionId) {
 }
 
 async function setRaspiConfig(sessionId, key, enabled) {
-  if (!key) throw new Error('Configuration key is required');
-  const cleanKey = String(key).trim();
+  const cleanKey = assertSafeIdentifier(key, 'raspi-config key', /^[a-zA-Z0-9_-]{1,32}$/);
+  if (cleanKey.startsWith('-')) {
+    throw new Error('Invalid or unsafe raspi-config key');
+  }
   const boolVal = Boolean(enabled);
 
   const ds = getEffectiveDemoState(sessionId);
@@ -1525,14 +1577,21 @@ async function getTailscaleStatus(sessionId) {
 }
 
 async function pingTailscalePeer(sessionId, targetIpOrHost) {
-  const target = String(targetIpOrHost || '100.104.28.64').trim() || '100.104.28.64';
-  const safeTarget = target.replace(/[^a-zA-Z0-9._:-]/g, '');
+  const rawTarget =
+    targetIpOrHost === undefined || targetIpOrHost === null || String(targetIpOrHost).trim() === ''
+      ? '100.104.28.64'
+      : String(targetIpOrHost).trim();
+  if (rawTarget.startsWith('-')) {
+    throw new Error('Invalid or unsafe targetIpOrHost: flag injection is not allowed');
+  }
+  const target = assertSafeIdentifier(rawTarget, 'targetIpOrHost', /^[a-zA-Z0-9._:-]{1,128}$/);
+  const escapedTarget = escapeShellArg(target);
 
   if (isRealSsh(sessionId)) {
     try {
       const res = await sshManager.execCommand(
         sessionId,
-        `tailscale ping --timeout=2s -c 1 ${safeTarget} 2>&1 || ping -c 1 -W 2 ${safeTarget} 2>&1`
+        `tailscale ping --timeout=2s -c 1 ${escapedTarget} 2>&1 || ping -c 1 -W 2 ${escapedTarget} 2>&1`
       );
       const rawOutput = String((res && (res.stdout || res.stderr)) || '').trim();
       if (rawOutput && /pong from|bytes from/i.test(rawOutput)) {
@@ -1627,16 +1686,26 @@ async function enableTailscaleSsh(sessionId) {
 async function runNetSecAudit(sessionId, { target = '127.0.0.1', mode = 'quick' } = {}) {
   const startMs = Date.now();
   const meta = getSessionTargetMeta(sessionId);
-  const cleanTarget = String(target || '127.0.0.1').trim() || '127.0.0.1';
-  const safeTarget = cleanTarget.replace(/[^a-zA-Z0-9._:-]/g, '') || '127.0.0.1';
+  const rawTarget =
+    target === undefined || target === null || String(target).trim() === ''
+      ? '127.0.0.1'
+      : String(target).trim();
+  if (rawTarget.startsWith('-')) {
+    throw new Error('Invalid or unsafe audit target: flag injection is not allowed');
+  }
+  const cleanTarget = assertSafeIdentifier(rawTarget, 'audit target', /^[a-zA-Z0-9._:-]{1,128}$/);
+  const escapedTarget = escapeShellArg(cleanTarget);
   const cleanMode = String(mode || 'quick').trim().toLowerCase() || 'quick';
+  if (!['quick', 'full', 'service', 'syn'].includes(cleanMode)) {
+    throw new Error(`Invalid or unsafe audit mode: ${mode}`);
+  }
 
   if (isRealSsh(sessionId)) {
     try {
       const topCount = cleanMode === 'full' ? 100 : 25;
       const res = await sshManager.execCommand(
         sessionId,
-        `nmap -sV -T4 --top-ports ${topCount} ${safeTarget} 2>/dev/null || ss -tulnp 2>/dev/null`
+        `nmap -sV -T4 --top-ports ${topCount} -- ${escapedTarget} 2>/dev/null || ss -tulnp 2>/dev/null`
       );
       const rawOutput = String((res && res.stdout) || '').trim();
       const openPorts = [];
@@ -1739,6 +1808,8 @@ async function runNetSecAudit(sessionId, { target = '127.0.0.1', mode = 'quick' 
 }
 
 module.exports = {
+  escapeShellArg,
+  assertSafeIdentifier,
   getTelemetry,
   notifyCommandSpike,
   getGpioHeader,

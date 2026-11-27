@@ -134,6 +134,33 @@ function getNativeDragIcon() {
   return cachedDragIcon;
 }
 
+function isTrustedLocalUrl(targetUrl) {
+  if (!targetUrl || typeof targetUrl !== 'string') return false;
+  try {
+    const parsed = new URL(targetUrl);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function isSafeExternalUrl(targetUrl) {
+  if (!targetUrl || typeof targetUrl !== 'string') return false;
+  const trimmed = targetUrl.trim();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch (_) {
+    return false;
+  }
+}
+
 function registerIpcHandlers() {
   ipcMain.handle('window:minimize', (event) => {
     const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
@@ -181,7 +208,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('shell:reveal-in-explorer', async (_event, fullPath) => {
-    if (!fullPath || typeof fullPath !== 'string') {
+    if (!fullPath || typeof fullPath !== 'string' || fullPath.includes('\0')) {
       return { ok: false, error: 'Invalid path' };
     }
     const resolved = path.resolve(fullPath);
@@ -190,7 +217,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('shell:open-path', async (_event, fullPath) => {
-    if (!fullPath || typeof fullPath !== 'string') {
+    if (!fullPath || typeof fullPath !== 'string' || fullPath.includes('\0')) {
       return { ok: false, error: 'Invalid path' };
     }
     const resolved = path.resolve(fullPath);
@@ -203,11 +230,11 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('shell:open-external', async (_event, targetUrl) => {
-    if (!targetUrl || typeof targetUrl !== 'string') {
-      return { ok: false, error: 'Invalid URL' };
+    if (!isSafeExternalUrl(targetUrl)) {
+      return { ok: false, error: 'Blocked unsafe external URL protocol (only http:// and https:// allowed)' };
     }
-    await shell.openExternal(targetUrl);
-    return { ok: true, url: targetUrl };
+    await shell.openExternal(targetUrl.trim());
+    return { ok: true, url: targetUrl.trim() };
   });
 
   ipcMain.handle('dialog:pick-files', async (event, options = {}) => {
@@ -307,8 +334,11 @@ async function createMainWindow() {
     icon: getNativeDragIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
       spellcheck: false
     }
   });
@@ -320,8 +350,17 @@ async function createMainWindow() {
     }
   });
 
+  mainWindow.webContents.on('will-navigate', (event, navigationUrl) => {
+    if (!isTrustedLocalUrl(navigationUrl)) {
+      event.preventDefault();
+      if (isSafeExternalUrl(navigationUrl)) {
+        shell.openExternal(navigationUrl);
+      }
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://') || url.startsWith('https://')) {
+    if (isSafeExternalUrl(url)) {
       shell.openExternal(url);
     }
     return { action: 'deny' };
