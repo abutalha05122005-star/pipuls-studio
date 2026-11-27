@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PiPulse Studio — RPi Windows Control Center</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Custom Frameless Windows Titlebar -->
+  <header id="titlebar" class="titlebar">
+    <div class="titlebar-drag-region">
+      <div class="brand-cluster">
+        <div class="brand-logo" title="PiPulse Studio">
+          <svg viewBox="0 0 28 28" width="20" height="20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="14" cy="15" r="8.5" fill="rgba(255, 42, 109, 0.18)" stroke="#ff2a6d" stroke-width="1.8"/>
+            <path d="M10 6.5C10 4.8 12.2 3.5 14 5.2C15.8 3.5 18 4.8 18 6.5C18 8.2 15.8 9.2 14 9.2C12.2 9.2 10 8.2 10 6.5Z" fill="rgba(16, 185, 129, 0.25)" stroke="#10b981" stroke-width="1.6"/>
+            <path d="M9.5 15.5H12L13.3 12.5L15 18.5L16.4 15.5H18.5" stroke="#ff2a6d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="brand-title">PiPulse Studio</span>
+        <span class="brand-subtitle">RPi Windows Control Center</span>
+      </div>
+    </div>
+
+    <!-- Active Connection & Quick Telemetry Cluster -->
+    <div class="titlebar-center no-drag">
+      <div class="connection-selector-group">
+        <span id="connection-dot" class="status-dot connected" title="Connection Status"></span>
+        <select id="session-select" class="session-select" title="Switch Active Raspberry Pi Profile">
+          <option value="demo-pi5">Raspberry Pi 5 (Live Simulator)</option>
+        </select>
+        <span id="connection-badge" class="connection-badge mode-demo" title="Active Host & Mode">
+          raspberrypi.local • SIMULATOR
+        </span>
+      </div>
+
+      <div class="header-telemetry-cluster">
+        <div id="header-cpu-pill" class="telemetry-pill" title="Raspberry Pi CPU Usage">
+          <span class="pill-label">CPU</span>
+          <span class="pill-value" id="header-cpu-val">24%</span>
+        </div>
+        <div id="header-temp-pill" class="telemetry-pill" title="SoC Core Temperature">
+          <span class="pill-label">TEMP</span>
+          <span class="pill-value" id="header-temp-val">48.2°C</span>
+        </div>
+        <div id="header-ram-pill" class="telemetry-pill" title="Memory Usage">
+          <span class="pill-label">RAM</span>
+          <span class="pill-value" id="header-ram-val">22%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Action Toolbar & Native Window Controls -->
+    <div class="titlebar-actions no-drag">
+      <button id="btn-open-profiles" class="tb-btn tb-btn-primary" title="Manage Raspberry Pi Connections & Profiles">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M8 2v4M5 4l3-2 3 2M3 9h10a1 1 0 011 1v3a1 1 0 01-1 1H3a1 1 0 01-1-1v-3a1 1 0 011-1z"/>
+        </svg>
+        <span>Connect / Profiles</span>
+      </button>
+
+      <button id="btn-scan-lan" class="tb-btn" title="Scan Windows LAN for Raspberry Pi Devices">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="8" cy="8" r="6"/>
+          <circle cx="8" cy="8" r="2.2"/>
+          <path d="M8 8l4-4"/>
+        </svg>
+        <span>Scan LAN</span>
+      </button>
+
+      <button id="btn-cmd-palette" class="tb-btn tb-btn-kbd" title="Open Command Palette (Ctrl+K)">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="7" cy="7" r="4.5"/>
+          <path d="M10.5 10.5L14 14"/>
+        </svg>
+        <span>Command Palette</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+
+      <button id="btn-transfers-drawer" class="tb-btn tb-btn-transfers" title="View SFTP & Drag-and-Drop File Transfers">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M4 12V4m0 0L1.5 6.5M4 4l2.5 2.5M12 4v8m0 0l-2.5-2.5M12 12l2.5-2.5"/>
+        </svg>
+        <span>Transfers</span>
+        <span id="transfers-count-badge" class="badge-count">0</span>
+      </button>
+
+      <div class="win-controls">
+        <button id="btn-win-pin" class="win-btn" title="Pin Window Always on Top">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M9.5 2.5l4 4-1.5 1.5-2-1-3 3 .5 2.5-1.5 1.5-2.5-2.5L1 14l2.5-2.5-2.5-2.5L2.5 7.5 5 8l3-3-1-2 1.5-1.5z"/>
+          </svg>
+        </button>
+        <button id="btn-win-min" class="win-btn" title="Minimize">
+          <svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.5">
+            <line x1="3" y1="8" x2="13" y2="8"/>
+          </svg>
+        </button>
+        <button id="btn-win-max" class="win-btn" title="Maximize / Restore">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="3.5" y="3.5" width="9" height="9" rx="1"/>
+          </svg>
+        </button>
+        <button id="btn-win-close" class="win-btn win-btn-close" title="Close PiPulse Studio">
+          <svg viewBox="0 0 16 16" width="12" height="12" stroke="currentColor" stroke-width="1.6">
+            <line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/>
+            <line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Application Shell -->
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside id="nav-rail" class="nav-rail">
+      <div class="nav-items">
+        <button class="nav-item active" data-view="workspace" title="Mission Workspace — Split Terminal + Dual-Pane File Studio (Alt+1)">
+          <div class="nav-icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="2.5" y="2.5" width="15" height="6.5" rx="1.5"/>
+              <rect x="2.5" y="11" width="7" height="6.5" rx="1.5"/>
+              <rect x="10.5" y="11" width="7" height="6.5" rx="1.5"/>
+            </svg>
+          </div>
+          <span class="nav-label">Workspace</span>
+        </button>
+
+        <button class="nav-item" data-view="terminal" title="Terminal & Command Deck — Interactive SSH + One-Click Macros (Alt+2)">
+          <div class="nav-icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="2.5" y="3" width="15" height="14" rx="2"/>
+              <path d="M6 8l3 2.5L6 13M10.5 13H14"/>
+            </svg>
+          </div>
+          <span class="nav-label">Terminal</span>
+        </button>
+
+        <button class="nav-item" data-view="files" title="Dual-Pane SFTP & Drag-Drop File Studio (Alt+3)">
+          <div class="nav-icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M2.5 5.5A1.5 1.5 0 014 4h3.5l2 2H16a1.5 1.5 0 011.5 1.5v7A1.5 1.5 0 0116 16H4a1.5 1.5 0 01-1.5-1.5v-9z"/>
+              <path d="M7.5 11h5m-5 0l1.5-1.5M7.5 11l1.5 1.5m3.5-1.5l-1.5-1.5m1.5 1.5l-1.5 1.5"/>
+            </svg>
+          </div>
+          <span class="nav-label">Files &amp; SFTP</span>
+        </button>
+
+        <button class="nav-item" data-view="hardware" title="Telemetry & 40-Pin GPIO Studio (Alt+4)">
+          <div class="nav-icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
+              <rect x="5" y="5" width="10" height="10" rx="1.5"/>
+              <path d="M8 2v3M12 2v3M8 15v3M12 15v3M2 8h3M2 12h3M15 8h3M15 12h3"/>
+            </svg>
+          </div>
+          <span class="nav-label">GPIO &amp; Health</span>
+        </button>
+
+        <button class="nav-item" data-view="system" title="System Studio: Processes, Services, Tunnels, Cron & Raspi-Config (Alt+5)">
+          <div class="nav-icon">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7">
+              <circle cx="10" cy="10" r="2.8"/>
+              <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/>
+            </svg>
+          </div>
+          <span class="nav-label">System Studio</span>
+        </button>
+      </div>
+
+      <div class="nav-footer">
+        <button id="btn-nav-quick-exec" class="nav-footer-btn" title="Quick Run Command (Ctrl+K)">
+          <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7">
+            <polygon points="5,3 15,9 5,15"/>
+          </svg>
+          <span>Quick Run</span>
+        </button>
+        <div class="nav-status-mini" id="nav-status-mini" title="Backend & WebSocket Link">
+          <span class="ws-indicator online" id="ws-indicator-dot"></span>
+          <span id="ws-indicator-text">WS LIVE</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Viewport -->
+    <main id="main-viewport" class="main-viewport">
+      <!-- 1. MISSION WORKSPACE (Split View: Terminal Upper + Dual-Pane Files Lower) -->
+      <section id="view-workspace" class="view-section active" data-view-panel="workspace">
+        <div class="workspace-split-container" id="workspace-split-container">
+          <!-- Upper Half: Interactive SSH Terminal + Quick Command Bar -->
+          <div class="workspace-upper-pane" id="workspace-upper-pane">
+            <div id="workspace-terminal-mount" class="mount-container"></div>
+          </div>
+
+          <!-- Interactive Split Resizer Bar -->
+          <div class="workspace-split-divider" id="workspace-split-divider" title="Drag to resize Terminal / File Studio split">
+            <div class="split-divider-left">
+              <span class="split-badge">MISSION WORKSPACE</span>
+              <span class="split-hint">Upper: Interactive SSH Terminal &amp; Quick Commands • Lower: Windows &lt;-&gt; Raspberry Pi Drag-and-Drop File Studio</span>
+            </div>
+            <div class="split-divider-grip"><span></span><span></span><span></span></div>
+            <div class="split-divider-actions">
+              <button class="split-ratio-btn" data-ratio="35" title="Compact Terminal (35% / 65%)">35/65</button>
+              <button class="split-ratio-btn active" data-ratio="46" title="Balanced Split (46% / 54%)">50/50</button>
+              <button class="split-ratio-btn" data-ratio="62" title="Expanded Terminal (62% / 38%)">65/35</button>
+            </div>
+          </div>
+
+          <!-- Lower Half: Dual-Pane Drag & Drop File Manager Windows <-> Pi -->
+          <div class="workspace-lower-pane" id="workspace-lower-pane">
+            <div id="workspace-files-mount" class="mount-container"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. FULL TERMINAL & COMMAND DECK -->
+      <section id="view-terminal" class="view-section" data-view-panel="terminal">
+        <div id="terminal-full-mount" class="mount-container"></div>
+      </section>
+
+      <!-- 3. FULL DUAL-PANE SFTP & DRAG-DROP STUDIO -->
+      <section id="view-files" class="view-section" data-view-panel="files">
+        <div id="files-full-mount" class="mount-container"></div>
+      </section>
+
+      <!-- 4. TELEMETRY & 40-PIN GPIO STUDIO -->
+      <section id="view-hardware" class="view-section" data-view-panel="hardware">
+        <div id="hardware-mount" class="mount-container"></div>
+      </section>
+
+      <!-- 5. SYSTEM STUDIO: PROCESSES, SERVICES, TUNNELS, CRON & CONFIG -->
+      <section id="view-system" class="view-section" data-view-panel="system">
+        <div id="system-mount" class="mount-container"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL 1: Connection & Profile Manager + LAN Scanner -->
+  <div id="profiles-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-icon-badge">SSH</span>
+          <div>
+            <h2>Raspberry Pi Connections &amp; LAN Discovery</h2>
+            <p class="modal-subtitle">Connect to a real Raspberry Pi over SSH/SFTP or use the built-in Raspberry Pi 5 Live Simulator</p>
+          </div>
+        </div>
+        <button class="modal-close-btn" data-close-modal="profiles-modal" title="Close (Esc)">✕</button>
+      </div>
+
+      <div class="modal-body profiles-modal-grid">
+        <!-- Left Column: Saved Profiles + LAN Scanner -->
+        <div class="profiles-left-col">
+          <div class="panel-section">
+            <div class="section-header-row">
+              <h3>Saved Connection Profiles</h3>
+              <button id="btn-new-profile-reset" class="btn btn-xs btn-secondary">+ New Profile</button>
+            </div>
+            <div id="profiles-list-container" class="profiles-list"></div>
+          </div>
+
+          <!-- Integrated LAN Raspberry Pi Scanner -->
+          <div class="panel-section lan-scanner-section">
+            <div class="section-header-row">
+              <div>
+                <h3>Windows LAN Raspberry Pi Scanner</h3>
+                <p class="section-hint">Probes ARP MAC OUIs, mDNS (<code>raspberrypi.local</code>), and TCP Port 22 SSH banners</p>
+              </div>
+              <button id="btn-run-lan-scan" class="btn btn-sm btn-accent">
+                <span id="lan-scan-spinner" class="spinner-inline hidden"></span>
+                <span>Scan Network Now</span>
+              </button>
+            </div>
+            <div class="table-scroll-wrap lan-results-wrap">
+              <table class="data-table lan-table">
+                <thead>
+                  <tr>
+                    <th>IP / Host</th>
+                    <th>Hostname</th>
+                    <th>MAC / Vendor</th>
+                    <th>SSH Port 22</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="lan-scan-tbody">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Click "Scan Network Now" to discover Raspberry Pi devices on your local network.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Add / Edit Connection Profile Form -->
+        <div class="profiles-right-col">
+          <form id="profile-form" class="profile-form" autocomplete="off">
+            <div class="section-header-row">
+              <h3 id="profile-form-title">Create / Edit Profile</h3>
+              <span id="profile-form-mode-pill" class="badge badge-cyan">Ready</span>
+            </div>
+
+            <input type="hidden" id="prof-id" value="" />
+
+            <div class="form-row">
+              <label for="prof-name">Profile Name</label>
+              <input type="text" id="prof-name" class="form-input" placeholder="e.g. Lab Raspberry Pi 5" required />
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="prof-host">Host / IP Address</label>
+                <input type="text" id="prof-host" class="form-input mono" placeholder="192.168.1.100 or raspberrypi.local" required />
+              </div>
+              <div class="form-row">
+                <label for="prof-port">SSH Port</label>
+                <input type="number" id="prof-port" class="form-input mono" value="22" min="1" max="65535" required />
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="prof-username">Username</label>
+                <input type="text" id="prof-username" class="form-input mono" value="pi" placeholder="pi" required />
+              </div>
+              <div class="form-row">
+                <label for="prof-auth-type">Authentication Mode</label>
+                <select id="prof-auth-type" class="form-select">
+                  <option value="password">Password (SSH)</option>
+                  <option value="key">SSH Private Key (.pem / id_ed25519)</option>
+                  <option value="demo">Demo Simulator (Virtual Pi 5)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row" id="prof-password-group">
+              <label for="prof-password">SSH Password</label>
+              <input type="password" id="prof-password" class="form-input mono" placeholder="Enter Raspberry Pi SSH password" />
+            </div>
+
+            <div class="form-row hidden" id="prof-key-group">
+              <label for="prof-key-path">SSH Private Key Path (Windows)</label>
+              <div class="input-with-btn">
+                <input type="text" id="prof-key-path" class="form-input mono" placeholder="C:\Users\you\.ssh\id_ed25519" />
+                <button type="button" id="btn-browse-key" class="btn btn-secondary">Browse…</button>
+              </div>
+              <label for="prof-passphrase" class="mt-2">Key Passphrase (Optional)</label>
+              <input type="password" id="prof-passphrase" class="form-input mono" placeholder="Leave blank if unencrypted" />
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="prof-remote-path">Default Remote Directory</label>
+                <input type="text" id="prof-remote-path" class="form-input mono" value="/home/pi" placeholder="/home/pi" />
+              </div>
+              <div class="form-row">
+                <label for="prof-color">Accent Badge Color</label>
+                <input type="color" id="prof-color" class="form-input-color" value="#ff2a6d" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="btn-save-profile" class="btn btn-secondary">Save Profile</button>
+              <button type="button" id="btn-save-and-connect" class="btn btn-primary">Save &amp; Connect Now</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Command Palette & Instant Ad-Hoc SSH Runner (Ctrl+K) -->
+  <div id="palette-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="modal-dialog modal-palette">
+      <div class="palette-search-bar">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="#ff2a6d" stroke-width="2">
+          <circle cx="8.5" cy="8.5" r="5.5"/>
+          <path d="M13 13l4.5 4.5"/>
+        </svg>
+        <input
+          type="text"
+          id="palette-input"
+          class="palette-input"
+          placeholder="Search commands, views, GPIO, or type any Linux shell command to execute on Pi..."
+          autocomplete="off"
+        />
+        <button id="btn-palette-run-adhoc" class="btn btn-xs btn-primary" title="Execute input directly on Raspberry Pi via SSH">Run SSH</button>
+        <kbd class="palette-esc-hint" data-close-modal="palette-modal">ESC</kbd>
+      </div>
+
+      <!-- Ad-Hoc Command Execution Output Box inside Palette -->
+      <div id="palette-exec-result" class="palette-exec-result hidden">
+        <div class="palette-exec-header">
+          <span id="palette-exec-cmd" class="mono"></span>
+          <span id="palette-exec-meta" class="badge"></span>
+        </div>
+        <pre id="palette-exec-stdout" class="palette-exec-pre"></pre>
+      </div>
+
+      <div id="palette-results-list" class="palette-results-list"></div>
+
+      <div class="palette-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> Execute / Open</span>
+        <span><kbd>Ctrl+Enter</kbd> Run as Ad-Hoc SSH Command</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE-OUT DRAWER: Bidirectional File Transfer Queue -->
+  <aside id="transfers-drawer" class="transfers-drawer hidden" aria-hidden="true">
+    <div class="drawer-header">
+      <div class="drawer-title-row">
+        <h3>SFTP &amp; Drag-and-Drop Transfers</h3>
+        <span id="drawer-transfer-summary" class="badge badge-cyan">0 items</span>
+      </div>
+      <div class="drawer-header-actions">
+        <button id="btn-clear-transfers" class="btn btn-xs btn-secondary" title="Clear completed transfers">Clear Completed</button>
+        <button id="btn-close-transfers" class="modal-close-btn" title="Close Drawer">✕</button>
+      </div>
+    </div>
+    <div id="transfers-list-container" class="transfers-list-container">
+      <div class="empty-state-box">
+        <p>No active or recent file transfers.</p>
+        <span>Drag files between Windows and Raspberry Pi panes (or directly from Windows File Explorer) to transfer at full speed.</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Frontend Modules Loaded in Required Order -->
+  <script src="terminal-deck.js"></script>
+  <script src="file-manager.js"></script>
+  <script src="hardware-gpio.js"></script>
+  <script src="system-studio.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

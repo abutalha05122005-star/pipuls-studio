@@ -1,0 +1,1810 @@
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+const crypto = require('crypto');
+const { EventEmitter } = require('events');
+const { Client: SshClient } = require('ssh2');
+
+const POSIX = path.posix;
+
+function normalizeRemotePath(p, cwd = '/home/pi') {
+  if (!p || typeof p !== 'string') return cwd;
+  let target = p.trim().replace(/\\/g, '/');
+  if (target === '~') return '/home/pi';
+  if (target.startsWith('~/')) target = '/home/pi/' + target.slice(2);
+  if (!target.startsWith('/')) {
+    target = POSIX.join(cwd, target);
+  }
+  target = POSIX.normalize(target);
+  if (target.length > 1 && target.endsWith('/')) {
+    target = target.slice(0, -1);
+  }
+  return target || '/';
+}
+
+function octalToPermString(octalStr, isDirectory = false) {
+  const clean = String(octalStr || (isDirectory ? '0755' : '0644')).replace(/^0o?/, '').padStart(3, '0').slice(-3);
+  const map = {
+    '0': '---',
+    '1': '--x',
+    '2': '-w-',
+    '3': '-wx',
+    '4': 'r--',
+    '5': 'r-x',
+    '6': 'rw-',
+    '7': 'rwx'
+  };
+  const prefix = isDirectory ? 'd' : '-';
+  return (
+    prefix +
+    (map[clean[0]] || 'rwx') +
+    (map[clean[1]] || 'r-x') +
+    (map[clean[2]] || 'r-x')
+  );
+}
+
+function modeNumberToOctal(mode, isDirectory = false) {
+  if (typeof mode !== 'number') return isDirectory ? '0755' : '0644';
+  return '0' + (mode & 0o777).toString(8).padStart(3, '0');
+}
+
+function createInitialDemoState() {
+  const now = Date.now();
+  const files = new Map();
+
+  const addDir = (remotePath, octalMode = '0755', owner = 'pi:pi') => {
+    const norm = normalizeRemotePath(remotePath, '/');
+    files.set(norm, {
+      name: norm === '/' ? '/' : POSIX.basename(norm),
+      path: norm,
+      isDirectory: true,
+      size: 4096,
+      modifiedMs: now - 3600 * 1000,
+      octalMode,
+      permissions: octalToPermString(octalMode, true),
+      owner,
+      content: null
+    });
+  };
+
+  const addFile = (remotePath, contentStr, octalMode = '0644', owner = 'pi:pi') => {
+    const norm = normalizeRemotePath(remotePath, '/');
+    const dir = POSIX.dirname(norm);
+    if (!files.has(dir)) {
+      addDir(dir, '0755', owner);
+    }
+    const buf = Buffer.isBuffer(contentStr) ? contentStr : Buffer.from(String(contentStr), 'utf8');
+    files.set(norm, {
+      name: POSIX.basename(norm),
+      path: norm,
+      isDirectory: false,
+      size: buf.length,
+      modifiedMs: now - 1800 * 1000,
+      octalMode,
+      permissions: octalToPermString(octalMode, false),
+      owner,
+      content: buf
+    });
+  };
+
+  // Seed directory hierarchy
+  [
+    '/',
+    '/home',
+    '/home/pi',
+    '/home/pi/projects',
+    '/home/pi/Downloads',
+    '/home/pi/Documents',
+    '/boot',
+    '/boot/firmware',
+    '/etc',
+    '/var',
+    '/var/log',
+    '/tmp',
+    '/usr',
+    '/usr/local',
+    '/usr/local/bin'
+  ].forEach((d) => addDir(d, '0755', d.startsWith('/home/pi') ? 'pi:pi' : 'root:root'));
+
+  addFile(
+    '/home/pi/projects/gpio_blink.py',
+    `#!/usr/bin/env python3
+"""
+PiPulse Studio — Raspberry Pi 5 GPIO LED Blinker (gpiod / RP1 Southbridge)
+"""
+import time
+import gpiod
+from gpiod.line import Direction, Value
+
+LED_PIN = 17
+CHIP_PATH = "/dev/gpiochip4"  # RP1 GPIO controller on Raspberry Pi 5
+
+def main():
+    print(f"[PiPulse] Configuring BCM {LED_PIN} on {CHIP_PATH} as OUTPUT...")
+    with gpiod.request_lines(
+        CHIP_PATH,
+        consumer="pipulse-blink",
+        config={LED_PIN: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)},
+    ) as request:
+        for cycle in range(1, 6):
+            request.set_value(LED_PIN, Value.ACTIVE)
+            print(f"Cycle {cycle}: BCM {LED_PIN} -> HIGH (3.3V)")
+            time.sleep(0.25)
+            request.set_value(LED_PIN, Value.INACTIVE)
+            print(f"Cycle {cycle}: BCM {LED_PIN} -> LOW (0.0V)")
+            time.sleep(0.25)
+    print("[PiPulse] GPIO blink sequence completed cleanly.")
+
+if __name__ == "__main__":
+    main()
+`,
+    '0755',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/projects/sensor_logger.py',
+    `#!/usr/bin/env python3
+"""
+PiPulse Studio — I2C BME280 Environmental Telemetry Logger
+Bus: /dev/i2c-1 (Address 0x76)
+"""
+import json
+import time
+from datetime import datetime
+
+def sample_sensor():
+    return {
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "sensor": "BME280",
+        "bus": "i2c-1",
+        "address": "0x76",
+        "temperature_c": 24.6,
+        "humidity_pct": 46.2,
+        "pressure_hpa": 1013.4
+    }
+
+if __name__ == "__main__":
+    reading = sample_sensor()
+    print(json.dumps(reading, indent=2))
+`,
+    '0755',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/notes.txt',
+    `PiPulse Studio — Raspberry Pi 5 Lab Notes
+=========================================
+Board: Raspberry Pi 5 Model B Rev 1.0 (8GB LPDDR4X-4267)
+SoC: Broadcom BCM2712 (Quad-core Cortex-A76 @ 2.4GHz)
+Southbridge: Raspberry Pi RP1 PCIe I/O Controller
+
+Quick Pin Reference:
+- BCM 2 (Pin 3) : I2C1 SDA (BME280 Environmental Sensor)
+- BCM 3 (Pin 5) : I2C1 SCL
+- BCM 17 (Pin 11): Status Relay / Green LED
+- BCM 18 (Pin 12): PWM0 Cooling Fan Override
+- BCM 27 (Pin 13): Door Reed Switch Input (Pull-Up)
+`,
+    '0644',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/.bashrc',
+    `# ~/.bashrc: executed by bash(1) for non-login shells on Raspberry Pi OS Bookworm
+export PS1='\\[\\033[01;32m\\]\\u@\\h\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\] \\$ '
+alias ll='ls -laF --color=auto'
+alias temp='vcgencmd measure_temp'
+alias throttled='vcgencmd get_throttled'
+alias gpio-watch='watch -n 1 pinctrl get 2-27'
+`,
+    '0644',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/Documents/pinout-guide.md',
+    `# Raspberry Pi 5 40-Pin Header Reference
+
+| BCM | Physical Pin | Function | Notes |
+|-----|--------------|----------|-------|
+| 2   | Pin 3        | I2C1 SDA | 1.8k hardware pull-up |
+| 3   | Pin 5        | I2C1 SCL | 1.8k hardware pull-up |
+| 14  | Pin 8        | UART TXD | Serial console / sensor |
+| 15  | Pin 10       | UART RXD | Serial console / sensor |
+| 17  | Pin 11       | GPIO 17  | General Purpose Output |
+| 18  | Pin 12       | PCM_CLK  | Hardware PWM0 |
+`,
+    '0644',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/Downloads/rpi-imager-preset.json',
+    JSON.stringify(
+      {
+        os: 'Raspberry Pi OS (64-bit) Debian Bookworm',
+        hostname: 'raspberrypi.local',
+        sshEnabled: true,
+        username: 'pi',
+        wifiCountry: 'US'
+      },
+      null,
+      2
+    ) + '\n',
+    '0644',
+    'pi:pi'
+  );
+
+  addFile(
+    '/home/pi/camera_capture.svg',
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#0d1321"/>
+  <circle cx="320" cy="180" r="95" fill="none" stroke="#ff2a6d" stroke-width="4"/>
+  <circle cx="320" cy="180" r="35" fill="#10b981" opacity="0.75"/>
+  <text x="24" y="40" fill="#e2e8f0" font-family="monospace" font-size="18">CSI-2 IMX708 Camera Feed (1920x1080 @ 60fps)</text>
+  <text x="24" y="334" fill="#94a3b8" font-family="monospace" font-size="14">PiPulse Studio Libcamera Frame Snapshot</text>
+</svg>
+`,
+    '0644',
+    'pi:pi'
+  );
+
+  addFile(
+    '/boot/firmware/config.txt',
+    `# For more options and information see
+# http://rptl.io/configtxt
+# Some settings may impact device functionality. See link above for details
+
+# Enable I2C, SPI, and Audio interfaces
+dtparam=i2c_arm=on
+dtparam=i2s=on
+dtparam=spi=on
+dtparam=audio=on
+
+# Automatically load overlays for detected cameras & displays
+camera_auto_detect=1
+display_auto_detect=1
+auto_initramfs=1
+
+# Enable DRM VC4 V3D driver on Raspberry Pi 5
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+arm_64bit=1
+disable_overscan=1
+
+[cm4]
+otg_mode=1
+
+[pi5]
+dtoverlay=dwc2,dr_mode=host
+dtparam=pciex1
+dtparam=fan_temp0=50000
+dtparam=fan_temp0_hyst=5000
+dtparam=fan_temp0_speed=175
+`,
+    '0644',
+    'root:root'
+  );
+
+  addFile('/etc/hostname', 'raspberrypi\n', '0644', 'root:root');
+
+  addFile(
+    '/etc/os-release',
+    `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+NAME="Debian GNU/Linux"
+VERSION_ID="12"
+VERSION="12 (bookworm)"
+VERSION_CODENAME=bookworm
+ID=debian
+HOME_URL="https://www.debian.org/"
+SUPPORT_URL="https://www.debian.org/support"
+BUG_REPORT_URL="https://bugs.debian.org/"
+`,
+    '0644',
+    'root:root'
+  );
+
+  addFile(
+    '/var/log/syslog',
+    `Nov 12 09:40:01 raspberrypi systemd[1]: Started ssh.service - OpenBSD Secure Shell server.
+Nov 12 09:40:02 raspberrypi kernel: [    0.000000] Booting Linux on physical CPU 0x0000000000 [0x414fd0b1]
+Nov 12 09:40:02 raspberrypi kernel: [    0.000000] Machine model: Raspberry Pi 5 Model B Rev 1.0
+Nov 12 09:40:03 raspberrypi kernel: [    1.184210] rp1-pcie 1000100000.pcie: link up, 4 lanes, Gen 2
+Nov 12 09:40:04 raspberrypi kernel: [    1.491022] brcmfmac: F1 signature read @0x18000000=0x15264345
+Nov 12 09:40:05 raspberrypi systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.
+Nov 12 09:40:06 raspberrypi systemd[1]: Started pigpiod.service - Daemon required to control GPIO pins via pigpio.
+Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log)
+`,
+    '0640',
+    'root:adm'
+  );
+
+  // GPIO state for BCM 2..27
+  const gpio = [];
+  const gpioByBcm = {};
+  const defaultOutHigh = new Set([17, 22]);
+  const defaultOutLow = new Set([18, 23, 24]);
+  const defaultAlt0 = new Set([2, 3, 14, 15]);
+
+  for (let bcm = 2; bcm <= 27; bcm++) {
+    let mode = 'IN';
+    let value = 0;
+    let pull = bcm <= 8 ? 'UP' : 'DOWN';
+    if (defaultOutHigh.has(bcm)) {
+      mode = 'OUT';
+      value = 1;
+      pull = 'NONE';
+    } else if (defaultOutLow.has(bcm)) {
+      mode = 'OUT';
+      value = 0;
+      pull = 'NONE';
+    } else if (defaultAlt0.has(bcm)) {
+      mode = 'IN';
+      value = 1;
+      pull = 'UP';
+    }
+    const pinObj = { bcm, mode, value, pull };
+    gpio.push(pinObj);
+    gpioByBcm[bcm] = pinObj;
+  }
+
+  const services = [
+    {
+      name: 'ssh.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 842,
+      memoryMb: 14.8,
+      memory: '14.8M',
+      description: 'OpenBSD Secure Shell server',
+      logs: [
+        'Nov 12 09:40:01 raspberrypi systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...',
+        'Nov 12 09:40:01 raspberrypi sshd[842]: Server listening on 0.0.0.0 port 22.',
+        'Nov 12 09:40:01 raspberrypi sshd[842]: Server listening on :: port 22.',
+        'Nov 12 09:40:01 raspberrypi systemd[1]: Started ssh.service - OpenBSD Secure Shell server.',
+        'Nov 12 09:48:12 raspberrypi sshd[1940]: Accepted publickey for pi from 192.168.1.50 port 54122 ssh2'
+      ]
+    },
+    {
+      name: 'nginx.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 1120,
+      memoryMb: 22.4,
+      memory: '22.4M',
+      description: 'A high performance web server and a reverse proxy server',
+      logs: [
+        'Nov 12 09:40:05 raspberrypi systemd[1]: Starting nginx.service - A high performance web server...',
+        'Nov 12 09:40:05 raspberrypi systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.'
+      ]
+    },
+    {
+      name: 'docker.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 1380,
+      memoryMb: 118.6,
+      memory: '118.6M',
+      description: 'Docker Application Container Engine',
+      logs: [
+        'Nov 12 09:40:08 raspberrypi dockerd[1380]: time="2026-11-12T09:40:08Z" level=info msg="Starting up"',
+        'Nov 12 09:40:09 raspberrypi dockerd[1380]: time="2026-11-12T09:40:09Z" level=info msg="API listen on /run/docker.sock"',
+        'Nov 12 09:40:09 raspberrypi systemd[1]: Started docker.service - Docker Application Container Engine.'
+      ]
+    },
+    {
+      name: 'pigpiod.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 964,
+      memoryMb: 6.2,
+      memory: '6.2M',
+      description: 'Daemon required to control GPIO pins via pigpio',
+      logs: [
+        'Nov 12 09:40:06 raspberrypi systemd[1]: Started pigpiod.service - Daemon required to control GPIO pins via pigpio.'
+      ]
+    },
+    {
+      name: 'cron.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 715,
+      memoryMb: 4.1,
+      memory: '4.1M',
+      description: 'Regular background program processing daemon',
+      logs: [
+        'Nov 12 09:40:00 raspberrypi systemd[1]: Started cron.service - Regular background program processing daemon.',
+        'Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log)'
+      ]
+    },
+    {
+      name: 'bluetooth.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 788,
+      memoryMb: 8.5,
+      memory: '8.5M',
+      description: 'Bluetooth service (Cypress CYW43455 BLE 5.0)',
+      logs: [
+        'Nov 12 09:40:02 raspberrypi bluetoothd[788]: Bluetooth daemon 5.66',
+        'Nov 12 09:40:02 raspberrypi systemd[1]: Started bluetooth.service - Bluetooth service.'
+      ]
+    },
+    {
+      name: 'vncserver-x11-serviced.service',
+      status: 'inactive',
+      subState: 'dead',
+      enabled: false,
+      pid: 0,
+      memoryMb: 0,
+      memory: '0.0M',
+      description: 'RealVNC Server in Service Mode daemon',
+      logs: [
+        'Nov 12 09:40:03 raspberrypi systemd[1]: vncserver-x11-serviced.service: Deactivated successfully.'
+      ]
+    },
+    {
+      name: 'node-red.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 1512,
+      memoryMb: 84.5,
+      memory: '84.5M',
+      description: 'Node-RED graphical event wiring automation flow runtime',
+      logs: [
+        'Nov 12 09:40:10 raspberrypi Node-RED[1512]: 12 Nov 09:40:10 - [info] Node-RED version: v4.0.2',
+        'Nov 12 09:40:11 raspberrypi Node-RED[1512]: 12 Nov 09:40:11 - [info] Server now running at http://127.0.0.1:1880/'
+      ]
+    }
+  ];
+
+  const processes = [
+    { pid: 1, user: 'root', cpu: 0.2, mem: 0.4, vsz: 168420, rss: 13240, tty: '?', stat: 'Ss', start: '09:40', time: '0:02', name: 'systemd', command: '/sbin/init splash' },
+    { pid: 715, user: 'root', cpu: 0.1, mem: 0.1, vsz: 8420, rss: 4100, tty: '?', stat: 'Ss', start: '09:40', time: '0:00', name: 'cron', command: '/usr/sbin/cron -f' },
+    { pid: 842, user: 'root', cpu: 0.4, mem: 0.3, vsz: 15920, rss: 14800, tty: '?', stat: 'Ss', start: '09:40', time: '0:01', name: 'sshd', command: 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups' },
+    { pid: 964, user: 'root', cpu: 1.8, mem: 0.2, vsz: 19400, rss: 6200, tty: '?', stat: 'Ssl', start: '09:40', time: '0:09', name: 'pigpiod', command: '/usr/bin/pigpiod -l' },
+    { pid: 1120, user: 'www-data', cpu: 0.7, mem: 0.5, vsz: 54200, rss: 22400, tty: '?', stat: 'S', start: '09:40', time: '0:03', name: 'nginx', command: 'nginx: worker process' },
+    { pid: 1380, user: 'root', cpu: 3.4, mem: 2.1, vsz: 1420000, rss: 118600, tty: '?', stat: 'Ssl', start: '09:40', time: '0:24', name: 'dockerd', command: '/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock' },
+    { pid: 1512, user: 'pi', cpu: 4.8, mem: 1.6, vsz: 980400, rss: 84500, tty: '?', stat: 'Ssl', start: '09:40', time: '0:31', name: 'node-red', command: 'node-red' },
+    { pid: 2145, user: 'pi', cpu: 6.2, mem: 0.9, vsz: 64200, rss: 32100, tty: 'pts/0', stat: 'Sl+', start: '09:42', time: '0:18', name: 'python3', command: 'python3 /home/pi/projects/sensor_logger.py --daemon' },
+    { pid: 2380, user: 'pi', cpu: 2.1, mem: 0.6, vsz: 48200, rss: 21400, tty: '?', stat: 'Sl', start: '09:44', time: '0:07', name: 'libcamera-vid', command: 'libcamera-vid -t 0 --inline --listen -o tcp://0.0.0.0:8554' }
+  ];
+
+  const cron = [
+    '@reboot /usr/bin/python3 /home/pi/projects/sensor_logger.py --daemon &',
+    '*/5 * * * * /usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log',
+    '0 3 * * * /usr/bin/rsync -a /home/pi/projects /tmp/pi-backup'
+  ];
+
+  const raspiConfig = {
+    ssh: true,
+    i2c: true,
+    spi: true,
+    serial: false,
+    onewire: false,
+    camera: true,
+    vnc: false,
+    fan: true
+  };
+
+  const listeningPorts = [
+    { proto: 'tcp', localAddress: '0.0.0.0:22', port: 22, state: 'LISTEN', pid: 842, process: 'sshd' },
+    { proto: 'tcp', localAddress: '0.0.0.0:80', port: 80, state: 'LISTEN', pid: 1120, process: 'nginx' },
+    { proto: 'tcp', localAddress: '127.0.0.1:1880', port: 1880, state: 'LISTEN', pid: 1512, process: 'node-red' },
+    { proto: 'tcp', localAddress: '127.0.0.1:8888', port: 8888, state: 'LISTEN', pid: 964, process: 'pigpiod' },
+    { proto: 'tcp', localAddress: '0.0.0.0:8554', port: 8554, state: 'LISTEN', pid: 2380, process: 'libcamera-vid' }
+  ];
+
+  return {
+    files,
+    cwd: '/home/pi',
+    gpio,
+    gpioByBcm,
+    services,
+    processes,
+    cron,
+    crontab: cron,
+    raspiConfig,
+    listeningPorts,
+    portForwards: [],
+    tunnels: [],
+    lastCommandAt: 0,
+    bootTimeMs: now - 145230 * 1000
+  };
+}
+
+function createDemoSftpAdapter(demoState) {
+  const { files } = demoState;
+
+  const ensureParentDirs = (normPath) => {
+    const parts = normPath.split('/').filter(Boolean);
+    let curr = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      curr += '/' + parts[i];
+      if (!files.has(curr)) {
+        files.set(curr, {
+          name: parts[i],
+          path: curr,
+          isDirectory: true,
+          size: 4096,
+          modifiedMs: Date.now(),
+          octalMode: '0755',
+          permissions: 'drwxr-xr-x',
+          owner: curr.startsWith('/home/pi') ? 'pi:pi' : 'root:root',
+          content: null
+        });
+      }
+    }
+  };
+
+  return {
+    async listDir(remotePath = '/home/pi') {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const dirEntry = files.get(norm);
+      if (!dirEntry) {
+        throw new Error(`No such directory: ${norm}`);
+      }
+      if (!dirEntry.isDirectory) {
+        throw new Error(`Not a directory: ${norm}`);
+      }
+      const prefix = norm === '/' ? '/' : norm + '/';
+      const items = [];
+      for (const [p, entry] of files.entries()) {
+        if (p === norm) continue;
+        if (p.startsWith(prefix)) {
+          const rest = p.slice(prefix.length);
+          if (rest && !rest.includes('/')) {
+            items.push({
+              name: entry.name,
+              filename: entry.name,
+              path: entry.path,
+              isDirectory: entry.isDirectory,
+              type: entry.isDirectory ? 'd' : '-',
+              size: entry.size,
+              modifiedMs: entry.modifiedMs,
+              mtime: Math.floor(entry.modifiedMs / 1000),
+              permissions: entry.permissions,
+              octalMode: entry.octalMode,
+              owner: entry.owner
+            });
+          }
+        }
+      }
+      items.sort((a, b) => {
+        if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+      return items;
+    },
+
+    async stat(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const entry = files.get(norm);
+      if (!entry) {
+        const err = new Error(`ENOENT: no such file or directory, stat '${norm}'`);
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return {
+        name: entry.name,
+        path: entry.path,
+        isDirectory: entry.isDirectory,
+        isFile: !entry.isDirectory,
+        type: entry.isDirectory ? 'd' : '-',
+        size: entry.size,
+        modifiedMs: entry.modifiedMs,
+        mtime: Math.floor(entry.modifiedMs / 1000),
+        permissions: entry.permissions,
+        octalMode: entry.octalMode,
+        owner: entry.owner
+      };
+    },
+
+    async readFile(remotePath, encoding) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const entry = files.get(norm);
+      if (!entry) {
+        const err = new Error(`ENOENT: no such file or directory, open '${norm}'`);
+        err.code = 'ENOENT';
+        throw err;
+      }
+      if (entry.isDirectory) {
+        const err = new Error(`EISDIR: illegal operation on a directory, read '${norm}'`);
+        err.code = 'EISDIR';
+        throw err;
+      }
+      const buf = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(String(entry.content || ''), 'utf8');
+      return encoding ? buf.toString(encoding) : buf;
+    },
+
+    async writeFile(remotePath, bufferOrString, options = {}) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      ensureParentDirs(norm);
+      const buf = Buffer.isBuffer(bufferOrString)
+        ? bufferOrString
+        : Buffer.from(String(bufferOrString ?? ''), 'utf8');
+      const existing = files.get(norm);
+      const octalMode = options.mode
+        ? String(options.mode).replace(/^0o?/, '').padStart(4, '0')
+        : existing
+        ? existing.octalMode
+        : '0644';
+      const owner = existing
+        ? existing.owner
+        : norm.startsWith('/home/pi')
+        ? 'pi:pi'
+        : 'root:root';
+
+      files.set(norm, {
+        name: POSIX.basename(norm),
+        path: norm,
+        isDirectory: false,
+        size: buf.length,
+        modifiedMs: Date.now(),
+        octalMode,
+        permissions: octalToPermString(octalMode, false),
+        owner,
+        content: buf
+      });
+      return { ok: true, path: norm, size: buf.length };
+    },
+
+    async mkdir(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      ensureParentDirs(norm);
+      files.set(norm, {
+        name: norm === '/' ? '/' : POSIX.basename(norm),
+        path: norm,
+        isDirectory: true,
+        size: 4096,
+        modifiedMs: Date.now(),
+        octalMode: '0755',
+        permissions: 'drwxr-xr-x',
+        owner: norm.startsWith('/home/pi') ? 'pi:pi' : 'root:root',
+        content: null
+      });
+      return { ok: true, path: norm };
+    },
+
+    async rename(oldPath, newPath) {
+      const normOld = normalizeRemotePath(oldPath, '/home/pi');
+      const normNew = normalizeRemotePath(newPath, '/home/pi');
+      const entry = files.get(normOld);
+      if (!entry) {
+        throw new Error(`ENOENT: no such file or directory, rename '${normOld}'`);
+      }
+      ensureParentDirs(normNew);
+      files.delete(normOld);
+      files.set(normNew, {
+        ...entry,
+        name: POSIX.basename(normNew),
+        path: normNew,
+        modifiedMs: Date.now()
+      });
+
+      if (entry.isDirectory) {
+        const prefix = normOld + '/';
+        for (const [k, child] of Array.from(files.entries())) {
+          if (k.startsWith(prefix)) {
+            const subPath = normNew + '/' + k.slice(prefix.length);
+            files.delete(k);
+            files.set(subPath, {
+              ...child,
+              path: subPath
+            });
+          }
+        }
+      }
+      return { ok: true, oldPath: normOld, newPath: normNew };
+    },
+
+    async deletePath(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      if (norm === '/') {
+        throw new Error('Cannot delete root directory');
+      }
+      const prefix = norm + '/';
+      for (const k of Array.from(files.keys())) {
+        if (k === norm || k.startsWith(prefix)) {
+          files.delete(k);
+        }
+      }
+      return { ok: true, path: norm };
+    },
+
+    async chmod(remotePath, modeOctalString) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const entry = files.get(norm);
+      if (!entry) {
+        throw new Error(`ENOENT: no such file or directory, chmod '${norm}'`);
+      }
+      let clean = String(modeOctalString || '0644').trim().replace(/^0o?/, '');
+      if (clean.length === 3) clean = '0' + clean;
+      entry.octalMode = clean;
+      entry.permissions = octalToPermString(clean, entry.isDirectory);
+      entry.modifiedMs = Date.now();
+      return {
+        ok: true,
+        path: norm,
+        octalMode: entry.octalMode,
+        permissions: entry.permissions
+      };
+    }
+  };
+}
+
+function createRealSftpAdapter(conn, execCommandFn) {
+  const getSftp = () =>
+    new Promise((resolve, reject) => {
+      conn.sftp((err, sftp) => {
+        if (err) return reject(err);
+        resolve(sftp);
+      });
+    });
+
+  const adapter = {
+    async listDir(remotePath = '/home/pi') {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        sftp.readdir(norm, (err, list) => {
+          sftp.end();
+          if (err) return reject(err);
+          const items = (list || []).map((item) => {
+            const isDirectory = item.longname
+              ? item.longname.startsWith('d')
+              : (item.attrs.mode & 0o170000) === 0o040000;
+            const octalMode = modeNumberToOctal(item.attrs.mode, isDirectory);
+            const permissions = item.longname
+              ? item.longname.split(/\s+/)[0]
+              : octalToPermString(octalMode, isDirectory);
+            return {
+              name: item.filename,
+              filename: item.filename,
+              path: POSIX.join(norm, item.filename),
+              isDirectory,
+              type: isDirectory ? 'd' : '-',
+              size: item.attrs.size || 0,
+              modifiedMs: (item.attrs.mtime || 0) * 1000,
+              mtime: item.attrs.mtime || 0,
+              permissions,
+              octalMode,
+              owner: `${item.attrs.uid ?? 1000}:${item.attrs.gid ?? 1000}`
+            };
+          });
+          items.sort((a, b) => {
+            if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+            return a.name.localeCompare(b.name);
+          });
+          resolve(items);
+        });
+      });
+    },
+
+    async stat(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        sftp.stat(norm, (err, stats) => {
+          sftp.end();
+          if (err) return reject(err);
+          const isDirectory = typeof stats.isDirectory === 'function' ? stats.isDirectory() : Boolean(stats.isDirectory);
+          const octalMode = modeNumberToOctal(stats.mode, isDirectory);
+          resolve({
+            name: POSIX.basename(norm),
+            path: norm,
+            isDirectory,
+            isFile: !isDirectory,
+            type: isDirectory ? 'd' : '-',
+            size: stats.size || 0,
+            modifiedMs: (stats.mtime || 0) * 1000,
+            mtime: stats.mtime || 0,
+            permissions: octalToPermString(octalMode, isDirectory),
+            octalMode,
+            owner: `${stats.uid ?? 1000}:${stats.gid ?? 1000}`
+          });
+        });
+      });
+    },
+
+    async readFile(remotePath, encoding) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        const chunks = [];
+        const stream = sftp.createReadStream(norm);
+        stream.on('data', (chunk) => chunks.push(chunk));
+        stream.on('error', (err) => {
+          sftp.end();
+          reject(err);
+        });
+        stream.on('close', () => {
+          sftp.end();
+          const buf = Buffer.concat(chunks);
+          resolve(encoding ? buf.toString(encoding) : buf);
+        });
+      });
+    },
+
+    async writeFile(remotePath, bufferOrString, options = {}) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const buf = Buffer.isBuffer(bufferOrString)
+        ? bufferOrString
+        : Buffer.from(String(bufferOrString ?? ''), 'utf8');
+
+      if (options && options.sudo) {
+        const tempPath = `/tmp/.pipulse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        await adapter.writeFile(tempPath, buf, { sudo: false });
+        await execCommandFn(`sudo mv "${tempPath}" "${norm}"`);
+        return { ok: true, path: norm, size: buf.length };
+      }
+
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        const stream = sftp.createWriteStream(norm);
+        stream.on('error', (err) => {
+          sftp.end();
+          reject(err);
+        });
+        stream.on('close', () => {
+          sftp.end();
+          resolve({ ok: true, path: norm, size: buf.length });
+        });
+        stream.end(buf);
+      });
+    },
+
+    async mkdir(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      await execCommandFn(`mkdir -p "${norm}"`);
+      return { ok: true, path: norm };
+    },
+
+    async rename(oldPath, newPath) {
+      const normOld = normalizeRemotePath(oldPath, '/home/pi');
+      const normNew = normalizeRemotePath(newPath, '/home/pi');
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        sftp.rename(normOld, normNew, (err) => {
+          sftp.end();
+          if (err) return reject(err);
+          resolve({ ok: true, oldPath: normOld, newPath: normNew });
+        });
+      });
+    },
+
+    async deletePath(remotePath) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      if (norm === '/' || norm === '/home') {
+        throw new Error(`Refusing to delete protected path: ${norm}`);
+      }
+      await execCommandFn(`rm -rf "${norm}"`);
+      return { ok: true, path: norm };
+    },
+
+    async chmod(remotePath, modeOctalString) {
+      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const clean = String(modeOctalString || '0644').replace(/^0o?/, '');
+      const modeInt = parseInt(clean, 8);
+      const sftp = await getSftp();
+      return new Promise((resolve, reject) => {
+        sftp.chmod(norm, modeInt, (err) => {
+          sftp.end();
+          if (err) return reject(err);
+          resolve({
+            ok: true,
+            path: norm,
+            octalMode: '0' + clean.slice(-3)
+          });
+        });
+      });
+    }
+  };
+
+  return adapter;
+}
+
+const PINOUT_ASCII = `
+,--------------------------------.
+| oooooooooooooooooooo J8   +====
+| 1ooooooooooooooooooo      | USB
+|  Wi-Fi  Pi 5  RP1         +====
+|         BCM2712   8GB     |
+|  PCIe   +----+            +====
+|         |SoC |            | USB
+|  PWR    +----+            +====
+\`--------------------------------'
+
+Revision           : d04170 (Raspberry Pi 5 Model B Rev 1.0)
+SoC                : BCM2712 (Quad-core ARM Cortex-A76 @ 2.4GHz)
+RAM                : 8192MB LPDDR4X-4267
+Storage            : MicroSD / PCIe Gen2 NVMe
+USB ports          : 4 (of which 2 USB3)
+Ethernet ports     : 1 (Gigabit Ethernet with PoE+ HAT support)
+Wi-Fi              : True (802.11ac dual-band)
+Bluetooth          : True (BLE 5.0)
+Camera ports (CSI) : 2 (MIPI CSI/DSI transceivers)
+
+J8:
+   3V3  (1) (2)  5V    
+ GPIO2  (3) (4)  5V    
+ GPIO3  (5) (6)  GND   
+ GPIO4  (7) (8)  GPIO14
+   GND  (9) (10) GPIO15
+GPIO17 (11) (12) GPIO18
+GPIO27 (13) (14) GND   
+GPIO22 (15) (16) GPIO23
+   3V3 (17) (18) GPIO24
+GPIO10 (19) (20) GND   
+ GPIO9 (21) (22) GPIO25
+GPIO11 (23) (24) GPIO8 
+   GND (25) (26) GPIO7 
+ GPIO0 (27) (28) GPIO1 
+ GPIO5 (29) (30) GND   
+ GPIO6 (31) (32) GPIO12
+GPIO13 (33) (34) GND   
+GPIO19 (35) (36) GPIO16
+GPIO26 (37) (38) GPIO20
+   GND (39) (40) GPIO21
+`.trim();
+
+function executeDemoCommand(session, rawCommand) {
+  const start = Date.now();
+  const demo = session.demoState;
+  demo.lastCommandAt = start;
+
+  let cmd = String(rawCommand || '').trim();
+  if (!cmd) {
+    return { stdout: '', stderr: '', exitCode: 0, code: 0, durationMs: 1 };
+  }
+
+  // Strip leading sudo if present
+  if (cmd.startsWith('sudo ')) {
+    cmd = cmd.slice(5).trim();
+  }
+
+  let stdout = '';
+  let stderr = '';
+  let exitCode = 0;
+
+  const tempVal = (46.8 + Math.sin(Date.now() / 15000) * 2.4).toFixed(1);
+
+  if (cmd.includes('vcgencmd measure_temp') && cmd.includes('vcgencmd get_throttled')) {
+    // Combined telemetry probe support
+    stdout = `temp=${tempVal}'C\nthrottled=0x0\n`;
+  } else if (cmd === 'vcgencmd measure_temp') {
+    stdout = `temp=${tempVal}'C\n`;
+  } else if (cmd === 'vcgencmd get_throttled') {
+    stdout = 'throttled=0x0\n';
+  } else if (cmd.startsWith('vcgencmd measure_clock')) {
+    stdout = 'frequency(48)=2400000000\n';
+  } else if (cmd.startsWith('vcgencmd measure_volts')) {
+    stdout = 'volt=0.8712V\n';
+  } else if (cmd.startsWith('vcgencmd get_mem')) {
+    stdout = 'arm=8096M\ngpu=96M\n';
+  } else if (cmd === 'uname -a') {
+    stdout = 'Linux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 (2024-05-29) aarch64 GNU/Linux\n';
+  } else if (cmd === 'uname -r') {
+    stdout = '6.6.31+rpt-rpi-2712\n';
+  } else if (cmd === 'hostname') {
+    stdout = 'raspberrypi\n';
+  } else if (cmd === 'whoami') {
+    stdout = `${session.username || 'pi'}\n`;
+  } else if (cmd === 'pwd') {
+    stdout = `${demo.cwd}\n`;
+  } else if (cmd === 'uptime' || cmd === 'uptime -p') {
+    const upSec = Math.floor((Date.now() - demo.bootTimeMs) / 1000);
+    const days = Math.floor(upSec / 86400);
+    const hours = Math.floor((upSec % 86400) / 3600);
+    const mins = Math.floor((upSec % 3600) / 60);
+    stdout = ` 09:52:14 up ${days} day, ${hours}:${String(mins).padStart(2, '0')},  2 users,  load average: 0.42, 0.38, 0.31\n`;
+  } else if (cmd === 'pinout') {
+    stdout = PINOUT_ASCII + '\n';
+  } else if (cmd.startsWith('pinctrl')) {
+    const lines = demo.gpio.map((p) => {
+      const modeStr = p.mode === 'OUT' ? 'op' : 'ip';
+      const pullStr = p.pull === 'UP' ? 'pu' : p.pull === 'DOWN' ? 'pd' : 'pn';
+      const lvlStr = p.value ? 'hi' : 'lo';
+      return `${String(p.bcm).padStart(2, ' ')}: ${modeStr} -- ${pullStr} | ${lvlStr} // GPIO${p.bcm}`;
+    });
+    stdout = lines.join('\n') + '\n';
+  } else if (cmd.startsWith('df')) {
+    stdout = [
+      'Filesystem      Size  Used Avail Use% Mounted on',
+      'udev            3.9G     0  3.9G   0% /dev',
+      'tmpfs           805M  9.2M  796M   2% /run',
+      '/dev/mmcblk0p2   59G   15G   42G  25% /',
+      'tmpfs           4.0G   24M  4.0G   1% /dev/shm',
+      '/dev/mmcblk0p1  510M   82M  429M  16% /boot/firmware',
+      'tmpfs           805M   48K  805M   1% /run/user/1000'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('free')) {
+    stdout = [
+      '               total        used        free      shared  buff/cache   available',
+      'Mem:          8.0Gi       1.8Gi       4.1Gi        42Mi       2.1Gi       6.1Gi',
+      'Swap:         2.0Gi        12Mi       2.0Gi'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('top') || cmd.startsWith('htop')) {
+    const header = [
+      'top - 09:52:30 up 1 day, 16:20,  2 users,  load average: 0.42, 0.38, 0.31',
+      `Tasks: ${demo.processes.length + 112} total,   1 running, ${demo.processes.length + 111} sleeping,   0 stopped,   0 zombie`,
+      '%Cpu(s): 18.4 us,  4.2 sy,  0.0 ni, 76.8 id,  0.4 wa,  0.0 hi,  0.2 si,  0.0 st',
+      'MiB Mem :   8192.0 total,   4210.4 free,   1840.2 used,   2141.4 buff/cache',
+      'MiB Swap:   2048.0 total,   2036.0 free,     12.0 used.   6124.8 avail Mem',
+      '',
+      '    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND'
+    ];
+    const rows = demo.processes.map(
+      (p) =>
+        `${String(p.pid).padStart(7, ' ')} ${p.user.padEnd(9, ' ')} 20   0 ${String(p.vsz).padStart(7, ' ')} ${String(p.rss).padStart(6, ' ')}   8420 S  ${p.cpu.toFixed(1).padStart(4, ' ')}  ${p.mem.toFixed(1).padStart(4, ' ')}   0:${p.time.padStart(5, '0')} ${p.name}`
+    );
+    stdout = [...header, ...rows].join('\n') + '\n';
+  } else if (cmd.startsWith('ps')) {
+    const header = 'USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND';
+    const rows = demo.processes.map(
+      (p) =>
+        `${p.user.padEnd(10, ' ')} ${String(p.pid).padStart(5, ' ')}  ${p.cpu.toFixed(1)}  ${p.mem.toFixed(1)} ${String(p.vsz).padStart(6, ' ')} ${String(p.rss).padStart(5, ' ')} ${p.tty.padEnd(8, ' ')} ${p.stat.padEnd(4, ' ')} ${p.start}   ${p.time} ${p.command}`
+    );
+    stdout = [header, ...rows].join('\n') + '\n';
+  } else if (cmd.startsWith('ip ')) {
+    stdout = [
+      'lo               UNKNOWN        127.0.0.1/8 ::1/128',
+      'eth0             UP             192.168.1.100/24 fe80::2ccf:67ff:fe4a:1109/64',
+      'wlan0            UP             192.168.1.105/24 fe80::2ccf:67ff:fe4a:110a/64',
+      'docker0          DOWN           172.17.0.1/16'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('iwconfig')) {
+    stdout = [
+      'wlan0     IEEE 802.11  ESSID:"PiLab-5GHz"',
+      '          Mode:Managed  Frequency:5.22 GHz  Access Point: 2C:CF:67:01:02:03',
+      '          Bit Rate=433.3 Mb/s   Tx-Power=31 dBm',
+      '          Retry short limit:7   RTS thr:off   Fragment thr:off',
+      '          Power Management:on',
+      '          Link Quality=62/70  Signal level=-48 dBm',
+      '          Rx invalid nwid:0  Rx invalid crypt:0  Rx invalid frag:0'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('dmesg')) {
+    stdout = [
+      '[Thu Nov 12 09:40:01 2026] Booting Linux on physical CPU 0x0000000000 [0x414fd0b1]',
+      '[Thu Nov 12 09:40:01 2026] Machine model: Raspberry Pi 5 Model B Rev 1.0',
+      '[Thu Nov 12 09:40:02 2026] rp1-pcie 1000100000.pcie: PCIe Gen 2 x4 link established',
+      '[Thu Nov 12 09:40:02 2026] gpio-brcmstb 107d508500.gpio: Registered 2 GPIO banks (RP1)',
+      '[Thu Nov 12 09:40:03 2026] raspberrypi-firmware soc:firmware: Attached to firmware from 2024-06-05',
+      '[Thu Nov 12 09:40:03 2026] macb 1f00100000.ethernet eth0: Link is Up - 1Gbps/Full - flow control rx/tx',
+      '[Thu Nov 12 09:40:04 2026] brcmfmac: brcmf_c_preinit_dcmds: Firmware: BCM4345/6 wl0: Apr 15 2024'
+    ].join('\n') + '\n';
+  } else if (cmd === 'systemctl --failed') {
+    const failed = demo.services.filter((s) => s.status === 'failed');
+    if (failed.length === 0) {
+      stdout = '  UNIT LOAD ACTIVE SUB DESCRIPTION\n0 loaded units listed.\n';
+    } else {
+      stdout = failed.map((s) => `● ${s.name} loaded failed failed ${s.description}`).join('\n') + '\n';
+    }
+  } else if (cmd.startsWith('systemctl ')) {
+    const parts = cmd.split(/\s+/);
+    const action = parts[1];
+    const svcName = parts[2] ? (parts[2].endsWith('.service') ? parts[2] : `${parts[2]}.service`) : '';
+    const svc = demo.services.find((s) => s.name === svcName);
+    if (action === 'status' && svc) {
+      stdout = `● ${svc.name} - ${svc.description}\n     Loaded: loaded (/lib/systemd/system/${svc.name}; ${svc.enabled ? 'enabled' : 'disabled'})\n     Active: ${svc.status} (${svc.subState})\n   Main PID: ${svc.pid || 'n/a'}\n     Memory: ${svc.memory}\n`;
+    } else if (svc && ['start', 'restart'].includes(action)) {
+      svc.status = 'active';
+      svc.subState = 'running';
+      if (!svc.pid) svc.pid = Math.floor(1800 + Math.random() * 900);
+      stdout = `[OK] ${action}ed ${svc.name}\n`;
+    } else if (svc && action === 'stop') {
+      svc.status = 'inactive';
+      svc.subState = 'dead';
+      svc.pid = 0;
+      stdout = `[OK] stopped ${svc.name}\n`;
+    } else {
+      stdout = demo.services.map((s) => `${s.name.padEnd(32, ' ')} loaded ${s.status.padEnd(8, ' ')} ${s.subState.padEnd(8, ' ')} ${s.description}`).join('\n') + '\n';
+    }
+  } else if (cmd === 'lsusb') {
+    stdout = [
+      'Bus 004 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub',
+      'Bus 003 Device 002: ID 1050:0407 Yubico.com YubiKey 4/5 OTP+U2F+CCID',
+      'Bus 003 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub',
+      'Bus 002 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub',
+      'Bus 001 Device 002: ID 1a86:7523 QinHeng Electronics CH340 serial converter',
+      'Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub'
+    ].join('\n') + '\n';
+  } else if (cmd === 'lsblk') {
+    stdout = [
+      'NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS',
+      'mmcblk0     179:0    0 59.5G  0 disk ',
+      '├─mmcblk0p1 179:1    0  512M  0 part /boot/firmware',
+      '└─mmcblk0p2 179:2    0   59G  0 part /',
+      'nvme0n1     259:0    0  500G  0 disk ',
+      '└─nvme0n1p1 259:1    0  500G  0 part /mnt/nvme'
+    ].join('\n') + '\n';
+  } else if (cmd.includes('apt update') || cmd.includes('apt list')) {
+    stdout = [
+      'Hit:1 http://deb.debian.org/debian bookworm InRelease',
+      'Hit:2 http://deb.debian.org/debian-security bookworm-security InRelease',
+      'Hit:3 http://archive.raspberrypi.com/debian bookworm InRelease',
+      'Reading package lists... Done',
+      'Building dependency tree... Done',
+      'Listing... Done',
+      'rpi-eeprom/stable 23.1-1 arm64 [upgradable from: 22.8-1]',
+      'libcamera-apps/stable 1.4.2-1 arm64 [upgradable from: 1.4.0-1]'
+    ].join('\n') + '\n';
+  } else if (cmd === 'cd' || cmd.startsWith('cd ')) {
+    const arg = cmd.slice(2).trim() || '/home/pi';
+    const nextDir = normalizeRemotePath(arg, demo.cwd);
+    const entry = demo.files.get(nextDir);
+    if (entry && entry.isDirectory) {
+      demo.cwd = nextDir;
+    } else {
+      stderr = `bash: cd: ${arg}: No such file or directory\n`;
+      exitCode = 1;
+    }
+  } else if (cmd === 'ls' || cmd.startsWith('ls ')) {
+    const parts = cmd.split(/\s+/).slice(1);
+    const flags = parts.filter((p) => p.startsWith('-')).join('');
+    const pathArg = parts.find((p) => !p.startsWith('-')) || demo.cwd;
+    const targetDir = normalizeRemotePath(pathArg, demo.cwd);
+    const prefix = targetDir === '/' ? '/' : targetDir + '/';
+    const children = [];
+    for (const [p, entry] of demo.files.entries()) {
+      if (p.startsWith(prefix)) {
+        const rest = p.slice(prefix.length);
+        if (rest && !rest.includes('/')) {
+          children.push(entry);
+        }
+      }
+    }
+    if (flags.includes('l')) {
+      stdout =
+        `total ${children.length * 4}\n` +
+        children
+          .map((c) => `${c.permissions} 1 ${c.owner.replace(':', ' ')} ${String(c.size).padStart(6, ' ')} Nov 12 09:40 ${c.name}`)
+          .join('\n') +
+        '\n';
+    } else {
+      stdout = children.map((c) => (c.isDirectory ? `${c.name}/` : c.name)).join('  ') + '\n';
+    }
+  } else if (cmd.startsWith('cat ')) {
+    const target = normalizeRemotePath(cmd.slice(4).trim().replace(/^["']|["']$/g, ''), demo.cwd);
+    const entry = demo.files.get(target);
+    if (!entry) {
+      stderr = `cat: ${target}: No such file or directory\n`;
+      exitCode = 1;
+    } else if (entry.isDirectory) {
+      stderr = `cat: ${target}: Is a directory\n`;
+      exitCode = 1;
+    } else {
+      stdout = entry.content.toString('utf8');
+      if (!stdout.endsWith('\n')) stdout += '\n';
+    }
+  } else if (cmd.startsWith('echo ')) {
+    const rawText = cmd.slice(5).trim().replace(/^["']|["']$/g, '');
+    stdout = rawText + '\n';
+  } else if (cmd.startsWith('python3 ')) {
+    if (cmd.includes('gpio_blink')) {
+      stdout = [
+        '[PiPulse] Configuring BCM 17 on /dev/gpiochip4 as OUTPUT...',
+        'Cycle 1: BCM 17 -> HIGH (3.3V)',
+        'Cycle 1: BCM 17 -> LOW (0.0V)',
+        'Cycle 2: BCM 17 -> HIGH (3.3V)',
+        'Cycle 2: BCM 17 -> LOW (0.0V)',
+        '[PiPulse] GPIO blink sequence completed cleanly.'
+      ].join('\n') + '\n';
+    } else if (cmd.includes('sensor_logger')) {
+      stdout = JSON.stringify(
+        {
+          timestamp: new Date().toISOString(),
+          sensor: 'BME280',
+          bus: 'i2c-1',
+          address: '0x76',
+          temperature_c: 24.6,
+          humidity_pct: 46.2,
+          pressure_hpa: 1013.4
+        },
+        null,
+        2
+      ) + '\n';
+    } else {
+      stdout = 'Python 3.11.2 (main, Mar 13 2023, 12:18:29) [GCC 12.2.0] on linux\nExecuted cleanly.\n';
+    }
+  } else if (cmd === 'crontab -l') {
+    stdout = demo.cron.join('\n') + '\n';
+  } else if (cmd === 'reboot' || cmd === 'shutdown -h now' || cmd === 'poweroff') {
+    stdout = `Broadcast message from pi@raspberrypi on pts/0:\nThe system will ${cmd.includes('reboot') ? 'reboot' : 'power off'} now! (Simulated cleanly)\n`;
+  } else if (cmd === 'help') {
+    stdout = [
+      'PiPulse Studio Interactive Raspberry Pi 5 Shell',
+      'Available built-in commands:',
+      '  vcgencmd measure_temp | get_throttled | measure_clock arm | measure_volts core',
+      '  pinout, pinctrl, ls, ll, cd, pwd, cat, echo, df -h, free -h, top, ps aux',
+      '  ip -br addr, iwconfig, dmesg, lsusb, lsblk, systemctl, python3, clear'
+    ].join('\n') + '\n';
+  } else {
+    stdout = `[raspberrypi] Executed: ${cmd}\n`;
+  }
+
+  const durationMs = Math.max(2, Date.now() - start);
+  return { stdout, stderr, exitCode, code: exitCode, durationMs };
+}
+
+function createDemoPreviewServer(localPort, remoteHost, remotePort) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer((socket) => {
+      socket.once('data', (chunk) => {
+        const reqStr = chunk.toString('utf8');
+        const body = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>PiPulse SSH Tunnel — ${remoteHost}:${remotePort}</title>
+  <style>
+    body { background: #090d16; color: #f1f5f9; font-family: system-ui, sans-serif; padding: 40px; }
+    .card { max-width: 640px; margin: 0 auto; background: #111827; border: 1px solid #1e293b; border-radius: 12px; padding: 28px; }
+    .badge { display: inline-block; background: #10b98122; color: #10b981; border: 1px solid #10b98155; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    code { color: #ff2a6d; font-family: monospace; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">SSH LOCAL PORT FORWARD ACTIVE</span>
+    <h2>Raspberry Pi 5 Tunnel Preview</h2>
+    <p>Forwarded from Windows <code>127.0.0.1:${localPort}</code> &rarr; Raspberry Pi <code>${remoteHost}:${remotePort}</code></p>
+    <p>Request received: <code>${reqStr.split('\r\n')[0] || 'TCP Stream'}</code></p>
+  </div>
+</body>
+</html>`;
+        const response = [
+          'HTTP/1.1 200 OK',
+          'Content-Type: text/html; charset=utf-8',
+          `Content-Length: ${Buffer.byteLength(body)}`,
+          'Connection: close',
+          '',
+          body
+        ].join('\r\n');
+        socket.write(response);
+        socket.end();
+      });
+      socket.on('error', () => {});
+    });
+
+    server.once('error', (err) => {
+      reject(err);
+    });
+
+    server.listen(Number(localPort) || 0, '127.0.0.1', () => {
+      resolve(server);
+    });
+  });
+}
+
+class SshManager {
+  constructor() {
+    this.sessions = new Map();
+    this.activeSessionId = null;
+    this._ensureDefaultDemoSession();
+  }
+
+  _ensureDefaultDemoSession() {
+    if (!this.sessions.has('demo-pi5')) {
+      const demoState = createInitialDemoState();
+      const session = {
+        sessionId: 'demo-pi5',
+        profileId: 'demo-pi5',
+        name: 'Raspberry Pi 5 (Live Simulator)',
+        connected: true,
+        mode: 'demo',
+        host: 'raspberrypi.local',
+        port: 22,
+        username: 'pi',
+        connectedAt: Date.now(),
+        systemInfo: {
+          hostname: 'raspberrypi',
+          model: 'Raspberry Pi 5 Model B Rev 1.0',
+          os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
+          kernel: '6.6.31+rpt-rpi-2712',
+          arch: 'aarch64',
+          ramMb: 8192,
+          cores: 4
+        },
+        demoState,
+        sftpAdapter: createDemoSftpAdapter(demoState),
+        conn: null,
+        portForwards: new Map()
+      };
+      this.sessions.set('demo-pi5', session);
+      if (!this.activeSessionId) {
+        this.activeSessionId = 'demo-pi5';
+      }
+    }
+    return this.sessions.get('demo-pi5');
+  }
+
+  async connect(profileOrConfig = {}) {
+    const isDemo =
+      profileOrConfig.authType === 'demo' ||
+      profileOrConfig.mode === 'demo' ||
+      profileOrConfig.host === 'demo' ||
+      profileOrConfig.id === 'demo-pi5' ||
+      (!profileOrConfig.host && !profileOrConfig.authType);
+
+    if (isDemo) {
+      const sessionId = profileOrConfig.sessionId || profileOrConfig.id || 'demo-pi5';
+      let session = this.sessions.get(sessionId);
+      if (!session) {
+        const demoState = createInitialDemoState();
+        session = {
+          sessionId,
+          profileId: profileOrConfig.id || sessionId,
+          name: profileOrConfig.name || 'Raspberry Pi 5 (Live Simulator)',
+          connected: true,
+          mode: 'demo',
+          host: profileOrConfig.host || 'raspberrypi.local',
+          port: Number(profileOrConfig.port) || 22,
+          username: profileOrConfig.username || 'pi',
+          connectedAt: Date.now(),
+          systemInfo: {
+            hostname: 'raspberrypi',
+            model: 'Raspberry Pi 5 Model B Rev 1.0',
+            os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
+            kernel: '6.6.31+rpt-rpi-2712',
+            arch: 'aarch64',
+            ramMb: 8192,
+            cores: 4
+          },
+          demoState,
+          sftpAdapter: createDemoSftpAdapter(demoState),
+          conn: null,
+          portForwards: new Map()
+        };
+        this.sessions.set(sessionId, session);
+      } else {
+        session.connected = true;
+      }
+      this.activeSessionId = sessionId;
+      return {
+        sessionId: session.sessionId,
+        connected: true,
+        mode: 'demo',
+        host: session.host,
+        port: session.port,
+        username: session.username,
+        name: session.name,
+        systemInfo: session.systemInfo
+      };
+    }
+
+    // Real SSH connection via ssh2.Client
+    const conn = new SshClient();
+    const host = profileOrConfig.host || '192.168.1.100';
+    const port = Number(profileOrConfig.port) || 22;
+    const username = profileOrConfig.username || 'pi';
+    const sessionId =
+      profileOrConfig.sessionId ||
+      profileOrConfig.id ||
+      `ssh-${crypto.randomBytes(4).toString('hex')}`;
+
+    const connectConfig = {
+      host,
+      port,
+      username,
+      readyTimeout: Number(profileOrConfig.readyTimeout) || 8000,
+      keepaliveInterval: 10000
+    };
+
+    if (profileOrConfig.authType === 'key' && profileOrConfig.privateKeyPath) {
+      connectConfig.privateKey = fs.readFileSync(profileOrConfig.privateKeyPath);
+      if (profileOrConfig.passphrase) {
+        connectConfig.passphrase = profileOrConfig.passphrase;
+      }
+    } else if (profileOrConfig.privateKey) {
+      connectConfig.privateKey = profileOrConfig.privateKey;
+      if (profileOrConfig.passphrase) {
+        connectConfig.passphrase = profileOrConfig.passphrase;
+      }
+    } else {
+      connectConfig.password = profileOrConfig.password || '';
+    }
+
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      conn.once('ready', () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      });
+      conn.once('error', (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+      conn.connect(connectConfig);
+    });
+
+    const session = {
+      sessionId,
+      profileId: profileOrConfig.id || sessionId,
+      name: profileOrConfig.name || `${username}@${host}`,
+      connected: true,
+      mode: 'ssh',
+      host,
+      port,
+      username,
+      connectedAt: Date.now(),
+      systemInfo: {
+        hostname: host,
+        model: 'Raspberry Pi (SSH)',
+        os: 'Linux',
+        kernel: '',
+        arch: ''
+      },
+      demoState: null,
+      conn,
+      sftpAdapter: null,
+      portForwards: new Map()
+    };
+
+    session.sftpAdapter = createRealSftpAdapter(conn, (cmd) => this.execCommand(sessionId, cmd));
+
+    conn.on('close', () => {
+      session.connected = false;
+    });
+
+    this.sessions.set(sessionId, session);
+    this.activeSessionId = sessionId;
+
+    try {
+      const probe = await this.execCommand(
+        sessionId,
+        'hostname; uname -r; uname -m; cat /proc/device-tree/model 2>/dev/null || echo "Raspberry Pi"'
+      );
+      const lines = (probe.stdout || '').split(/\r?\n/).map((s) => s.replace(/\0/g, '').trim()).filter(Boolean);
+      if (lines[0]) session.systemInfo.hostname = lines[0];
+      if (lines[1]) session.systemInfo.kernel = lines[1];
+      if (lines[2]) session.systemInfo.arch = lines[2];
+      if (lines[3]) session.systemInfo.model = lines[3];
+    } catch (_) {}
+
+    return {
+      sessionId: session.sessionId,
+      connected: true,
+      mode: 'ssh',
+      host: session.host,
+      port: session.port,
+      username: session.username,
+      name: session.name,
+      systemInfo: session.systemInfo
+    };
+  }
+
+  async disconnect(sessionId) {
+    const targetId = sessionId || this.activeSessionId;
+    const session = this.sessions.get(targetId);
+    if (!session) return { disconnected: true };
+
+    for (const [, fwd] of session.portForwards.entries()) {
+      try {
+        fwd.server.close();
+      } catch (_) {}
+    }
+    session.portForwards.clear();
+
+    if (session.conn) {
+      try {
+        session.conn.end();
+      } catch (_) {}
+    }
+    session.connected = false;
+    this.sessions.delete(targetId);
+
+    if (this.activeSessionId === targetId) {
+      const remaining = Array.from(this.sessions.keys());
+      this.activeSessionId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+    }
+    return { disconnected: true, sessionId: targetId };
+  }
+
+  getSession(sessionId) {
+    if (sessionId && this.sessions.has(sessionId)) {
+      return this.sessions.get(sessionId);
+    }
+    if (this.activeSessionId && this.sessions.has(this.activeSessionId)) {
+      return this.sessions.get(this.activeSessionId);
+    }
+    const all = Array.from(this.sessions.values());
+    if (all.length > 0) {
+      return all[all.length - 1];
+    }
+    return this._ensureDefaultDemoSession();
+  }
+
+  listSessions() {
+    return Array.from(this.sessions.values()).map((s) => ({
+      sessionId: s.sessionId,
+      profileId: s.profileId,
+      name: s.name,
+      connected: s.connected,
+      mode: s.mode,
+      host: s.host,
+      port: s.port,
+      username: s.username,
+      connectedAt: s.connectedAt,
+      systemInfo: s.systemInfo
+    }));
+  }
+
+  getDemoState(sessionId) {
+    const session = this.getSession(sessionId);
+    if (session && session.demoState) {
+      return session.demoState;
+    }
+    const demoSession = this._ensureDefaultDemoSession();
+    return demoSession.demoState;
+  }
+
+  async execCommand(sessionId, command, options = {}) {
+    if (typeof sessionId === 'string' && command === undefined) {
+      command = sessionId;
+      sessionId = this.activeSessionId;
+    }
+    const session = this.getSession(sessionId);
+    let finalCommand = String(command || '');
+    if (options && options.sudo && !finalCommand.trim().startsWith('sudo ')) {
+      finalCommand = `sudo ${finalCommand}`;
+    }
+
+    if (session.mode === 'demo' || !session.conn) {
+      return executeDemoCommand(session, finalCommand);
+    }
+
+    const start = Date.now();
+    return new Promise((resolve, reject) => {
+      session.conn.exec(finalCommand, (err, stream) => {
+        if (err) return reject(err);
+        let stdout = '';
+        let stderr = '';
+        stream.on('data', (data) => {
+          stdout += data.toString('utf8');
+        });
+        stream.stderr.on('data', (data) => {
+          stderr += data.toString('utf8');
+        });
+        stream.on('close', (code) => {
+          const exitCode = typeof code === 'number' ? code : 0;
+          resolve({
+            stdout,
+            stderr,
+            exitCode,
+            code: exitCode,
+            durationMs: Math.max(1, Date.now() - start)
+          });
+        });
+      });
+    });
+  }
+
+  async createInteractiveShell(sessionId, opts = {}, onDataArg, onCloseArg) {
+    const session = this.getSession(sessionId);
+    const cols = Number(opts.cols) || 100;
+    const rows = Number(opts.rows) || 28;
+    const onData = typeof onDataArg === 'function' ? onDataArg : opts.onData;
+    const onClose = typeof onCloseArg === 'function' ? onCloseArg : opts.onClose;
+    const emitter = new EventEmitter();
+
+    const emitData = (str) => {
+      if (typeof onData === 'function') onData(str);
+      emitter.emit('data', str);
+    };
+
+    const emitClose = () => {
+      if (typeof onClose === 'function') onClose();
+      emitter.emit('close');
+    };
+
+    if (session.mode === 'demo' || !session.conn) {
+      let lineBuffer = '';
+      let closed = false;
+
+      const getPrompt = () => {
+        const cwd = session.demoState.cwd;
+        const shortCwd = cwd === '/home/pi' ? '~' : cwd.startsWith('/home/pi/') ? '~/' + cwd.slice(9) : cwd;
+        return `\x1b[1;32mpi@raspberrypi\x1b[0m:\x1b[1;34m${shortCwd}\x1b[0m $ `;
+      };
+
+      setTimeout(() => {
+        if (closed) return;
+        const banner = [
+          '\x1b[1;36mLinux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 aarch64\x1b[0m',
+          '\x1b[0;37mRaspberry Pi 5 Model B Rev 1.0 • 8GB LPDDR4X • PiPulse Interactive PTY Shell\x1b[0m',
+          `Last login: ${new Date().toUTCString()} from 192.168.1.50`,
+          ''
+        ].join('\r\n');
+        emitData(banner + '\r\n' + getPrompt());
+      }, 15);
+
+      const handle = {
+        on: emitter.on.bind(emitter),
+        write(data) {
+          if (closed) return;
+          const str = String(data || '');
+          for (let i = 0; i < str.length; i++) {
+            const ch = str[i];
+            if (ch === '\x03') {
+              // Ctrl+C
+              lineBuffer = '';
+              emitData('^C\r\n' + getPrompt());
+            } else if (ch === '\x0c') {
+              // Ctrl+L
+              emitData('\x1b[2J\x1b[H' + getPrompt() + lineBuffer);
+            } else if (ch === '\r' || ch === '\n') {
+              if (ch === '\n' && i > 0 && str[i - 1] === '\r') {
+                continue;
+              }
+              emitData('\r\n');
+              const cmd = lineBuffer.trim();
+              lineBuffer = '';
+              if (cmd === 'clear') {
+                emitData('\x1b[2J\x1b[H' + getPrompt());
+              } else if (cmd === 'exit' || cmd === 'logout') {
+                emitData('logout\r\n');
+                closed = true;
+                emitClose();
+                return;
+              } else if (cmd) {
+                const res = executeDemoCommand(session, cmd);
+                const out = (res.stdout || '') + (res.stderr ? `\x1b[1;31m${res.stderr}\x1b[0m` : '');
+                if (out) {
+                  emitData(out.replace(/\r?\n/g, '\r\n'));
+                }
+                emitData(getPrompt());
+              } else {
+                emitData(getPrompt());
+              }
+            } else if (ch === '\x7f' || ch === '\b') {
+              if (lineBuffer.length > 0) {
+                lineBuffer = lineBuffer.slice(0, -1);
+                emitData('\b \b');
+              }
+            } else if (ch >= ' ' || ch === '\t') {
+              lineBuffer += ch;
+              emitData(ch);
+            }
+          }
+        },
+        resize() {},
+        close() {
+          if (!closed) {
+            closed = true;
+            emitClose();
+          }
+        }
+      };
+
+      return handle;
+    }
+
+    // Real SSH interactive shell
+    return new Promise((resolve, reject) => {
+      session.conn.shell({ term: 'xterm-256color', cols, rows }, (err, stream) => {
+        if (err) return reject(err);
+        stream.on('data', (chunk) => emitData(chunk.toString('utf8')));
+        stream.stderr.on('data', (chunk) => emitData(chunk.toString('utf8')));
+        stream.on('close', () => emitClose());
+
+        resolve({
+          on: emitter.on.bind(emitter),
+          write(data) {
+            stream.write(data);
+          },
+          resize(newCols, newRows) {
+            stream.setWindow(Number(newRows) || 28, Number(newCols) || 100, 0, 0);
+          },
+          close() {
+            try {
+              stream.end();
+            } catch (_) {}
+          }
+        });
+      });
+    });
+  }
+
+  async createShellSession(sessionId, opts = {}, onDataArg, onCloseArg) {
+    return this.createInteractiveShell(sessionId, opts, onDataArg, onCloseArg);
+  }
+
+  async getSftpAdapter(sessionId) {
+    const session = this.getSession(sessionId);
+    return session.sftpAdapter;
+  }
+
+  async createPortForward(sessionId, { id, localPort, remoteHost = '127.0.0.1', remotePort = 80 } = {}) {
+    const session = this.getSession(sessionId);
+    const fwdId = id || `fwd-${crypto.randomBytes(4).toString('hex')}`;
+    const targetRemoteHost = remoteHost || '127.0.0.1';
+    const targetRemotePort = Number(remotePort) || 80;
+    const requestedLocalPort = Number(localPort) || 0;
+
+    let server;
+    if (session.mode === 'demo' || !session.conn) {
+      server = await createDemoPreviewServer(requestedLocalPort, targetRemoteHost, targetRemotePort);
+    } else {
+      server = await new Promise((resolve, reject) => {
+        const srv = net.createServer((clientSocket) => {
+          session.conn.forwardOut(
+            '127.0.0.1',
+            clientSocket.localPort || requestedLocalPort,
+            targetRemoteHost,
+            targetRemotePort,
+            (err, remoteStream) => {
+              if (err) {
+                clientSocket.destroy();
+                return;
+              }
+              clientSocket.pipe(remoteStream).pipe(clientSocket);
+            }
+          );
+        });
+        srv.once('error', reject);
+        srv.listen(requestedLocalPort, '127.0.0.1', () => resolve(srv));
+      });
+    }
+
+    const boundPort = server.address().port;
+    const record = {
+      id: fwdId,
+      localPort: boundPort,
+      remoteHost: targetRemoteHost,
+      remotePort: targetRemotePort,
+      status: 'active',
+      active: true,
+      url: `http://127.0.0.1:${boundPort}`,
+      createdAt: Date.now()
+    };
+
+    session.portForwards.set(fwdId, { ...record, server });
+    if (session.demoState) {
+      session.demoState.portForwards = this.listPortForwards(session.sessionId);
+      session.demoState.tunnels = session.demoState.portForwards;
+    }
+    return record;
+  }
+
+  async removePortForward(sessionId, id) {
+    const session = this.getSession(sessionId);
+    const fwd = session.portForwards.get(id);
+    if (fwd) {
+      try {
+        fwd.server.close();
+      } catch (_) {}
+      session.portForwards.delete(id);
+    }
+    if (session.demoState) {
+      session.demoState.portForwards = this.listPortForwards(session.sessionId);
+      session.demoState.tunnels = session.demoState.portForwards;
+    }
+    return { removed: true, id };
+  }
+
+  listPortForwards(sessionId) {
+    const session = this.getSession(sessionId);
+    return Array.from(session.portForwards.values()).map(({ server, ...rest }) => rest);
+  }
+}
+
+const sshManager = new SshManager();
+sshManager.SshManager = SshManager;
+sshManager.sshManager = sshManager;
+
+module.exports = sshManager;

@@ -1,0 +1,22 @@
+{
+  "name": "pipulse-studio",
+  "version": "1.0.0",
+  "description": "PiPulse Studio — Comprehensive Windows Desktop Studio for Raspberry Pi SSH, Terminal, Bidirectional SFTP Drag-and-Drop, GPIO & System Management",
+  "main": "main.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/backend/server.js",
+    "build:icon": "node src/native/generate-icon.js",
+    "build:exe": "node src/native/generate-icon.js && C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /nologo /target:winexe /optimize+ /win32icon:assets\\pipulse.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:PiPulseStudio.exe src\\native\\PiPulseLauncher.cs",
+    "install:shortcuts": "Install-PiPulse-Shortcuts.bat",
+    "test": "node tests/verify-all.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "multer": "^1.4.5-lts.1",
+    "ssh2": "^1.15.0",
+    "ws": "^8.17.1"
+  }
+}

@@ -1,0 +1,684 @@
+/**
+ * PiPulse Studio — Comprehensive Integration & Contract Verification Suite
+ * Owned by: @verifier
+ */
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
+const net = require('net');
+const { execFileSync } = require('child_process');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+const results = [];
+let failures = 0;
+
+function pass(name, detail = '') {
+  const msg = detail ? `[PASS] ${name} — ${detail}` : `[PASS] ${name}`;
+  console.log(msg);
+  results.push({ ok: true, name, detail });
+}
+
+function fail(name, err) {
+  const detail = err && err.stack ? err.message : String(err);
+  const msg = `[FAIL] ${name} — ${detail}`;
+  console.error(msg);
+  results.push({ ok: false, name, detail });
+  failures++;
+}
+
+async function step(name, fn) {
+  try {
+    const detail = await fn();
+    pass(name, detail || '');
+  } catch (err) {
+    fail(name, err);
+  }
+}
+
+function assert(cond, message) {
+  if (!cond) {
+    throw new Error(message || 'Assertion failed');
+  }
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+}
+
+function httpGetText(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (body += chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    }).on('error', reject);
+  });
+}
+
+async function apiReq(baseUrl, reqPath, options = {}) {
+  const url = `${baseUrl}${reqPath}`;
+  const method = options.method || 'GET';
+  const headers = Object.assign({}, options.headers || {});
+  let body = options.body;
+  if (body && typeof body === 'object' && !Buffer.isBuffer(body)) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(body);
+  }
+  const res = await fetch(url, { method, headers, body });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    // non-json response
+  }
+  return { status: res.status, ok: res.ok, json, text, headers: res.headers };
+}
+
+async function main() {
+  console.log('==============================================================');
+  console.log(' PiPulse Studio — Full Integration Verification Suite');
+  console.log('==============================================================\n');
+
+  // 1. Check required files & syntax check all JS files
+  const jsFiles = [
+    'main.js',
+    'preload.js',
+    'src/backend/ssh-manager.js',
+    'src/backend/profile-store.js',
+    'src/backend/lan-scanner.js',
+    'src/backend/sftp-transfer.js',
+    'src/backend/pi-ops.js',
+    'src/backend/server.js',
+    'src/frontend/app.js',
+    'src/frontend/terminal-deck.js',
+    'src/frontend/file-manager.js',
+    'src/frontend/hardware-gpio.js',
+    'src/frontend/system-studio.js',
+  ];
+
+  const otherFiles = [
+    'package.json',
+    'Launch-PiPulse.bat',
+    'Launch-PiPulse-Silent.vbs',
+    'src/frontend/index.html',
+    'src/frontend/styles.css',
+  ];
+
+  await step('1a. Required non-JS files exist', async () => {
+    for (const rel of otherFiles) {
+      const full = path.join(ROOT_DIR, rel);
+      assert(fs.existsSync(full), `Missing file: ${rel}`);
+      const stat = fs.statSync(full);
+      assert(stat.size > 0, `Empty file: ${rel}`);
+    }
+    return `${otherFiles.length} files verified`;
+  });
+
+  for (const rel of jsFiles) {
+    await step(`1b. Syntax check (node --check) ${rel}`, async () => {
+      const full = path.join(ROOT_DIR, rel);
+      assert(fs.existsSync(full), `Missing JS file: ${rel}`);
+      execFileSync(process.execPath, ['--check', full], { stdio: 'pipe' });
+      return 'Syntax OK';
+    });
+  }
+
+  // Verify frontend HTML & globals contract
+  await step('1c. Frontend index.html & module global contracts', async () => {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/index.html'), 'utf8');
+    const requiredAssets = [
+      'styles.css',
+      'terminal-deck.js',
+      'file-manager.js',
+      'hardware-gpio.js',
+      'system-studio.js',
+      'app.js',
+    ];
+    let lastIdx = -1;
+    for (const asset of requiredAssets) {
+      const idx = html.indexOf(asset);
+      assert(idx !== -1, `index.html missing reference to ${asset}`);
+      if (asset.endsWith('.js')) {
+        assert(idx > lastIdx, `index.html script load order violation at ${asset}`);
+        lastIdx = idx;
+      }
+    }
+    const requiredIds = [
+      'titlebar',
+      'session-select',
+      'connection-badge',
+      'header-cpu-pill',
+      'header-temp-pill',
+      'header-ram-pill',
+      'btn-open-profiles',
+      'btn-scan-lan',
+      'btn-cmd-palette',
+      'btn-transfers-drawer',
+      'nav-rail',
+      'main-viewport',
+      'workspace-terminal-mount',
+      'workspace-files-mount',
+      'terminal-full-mount',
+      'files-full-mount',
+      'hardware-mount',
+      'system-mount',
+      'profiles-modal',
+      'palette-modal',
+      'transfers-drawer',
+      'toast-container',
+    ];
+    for (const id of requiredIds) {
+      assert(html.includes(id), `index.html missing element ID #${id}`);
+    }
+
+    const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/app.js'), 'utf8');
+    assert(appJs.includes('PiApp'), 'app.js must expose window.PiApp');
+    const termJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/terminal-deck.js'), 'utf8');
+    assert(termJs.includes('PiTerminal'), 'terminal-deck.js must expose window.PiTerminal');
+    const filesJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/file-manager.js'), 'utf8');
+    assert(filesJs.includes('PiFiles'), 'file-manager.js must expose window.PiFiles');
+    const hwJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/hardware-gpio.js'), 'utf8');
+    assert(hwJs.includes('PiHardware'), 'hardware-gpio.js must expose window.PiHardware');
+    const sysJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/system-studio.js'), 'utf8');
+    assert(sysJs.includes('PiSystem'), 'system-studio.js must expose window.PiSystem');
+
+    return 'All required DOM IDs, script order, and global namespaces verified';
+  });
+
+  // 2. Start Backend Server on Ephemeral Port (startServer(0))
+  let serverInfo = null;
+  let baseUrl = '';
+  await step('2a. Start server via startServer(0)', async () => {
+    const serverMod = require(path.join(ROOT_DIR, 'src/backend/server.js'));
+    assert(typeof serverMod.startServer === 'function', 'server.js must export startServer()');
+    serverInfo = await serverMod.startServer(0);
+    assert(serverInfo && serverInfo.server && serverInfo.port > 0, 'startServer(0) did not return valid { server, port }');
+    baseUrl = `http://127.0.0.1:${serverInfo.port}`;
+    return `Listening on ${baseUrl}`;
+  });
+
+  if (!baseUrl) {
+    console.error('Cannot proceed with HTTP/WS tests because server failed to start.');
+    process.exit(1);
+  }
+
+  // Check static file serving
+  const staticAssets = [
+    '/index.html',
+    '/styles.css',
+    '/app.js',
+    '/terminal-deck.js',
+    '/file-manager.js',
+    '/hardware-gpio.js',
+    '/system-studio.js',
+  ];
+  await step('2b. Static frontend assets served cleanly', async () => {
+    for (const asset of staticAssets) {
+      const res = await httpGetText(`${baseUrl}${asset}`);
+      assert(res.status === 200, `Expected 200 for ${asset}, got ${res.status}`);
+      assert(res.body && res.body.length > 50, `Asset ${asset} response body too short`);
+    }
+    return `${staticAssets.length} static assets served with HTTP 200`;
+  });
+
+  // 3. REST API verification
+  let sessionId = null;
+
+  await step('3a. GET /api/status, /api/profiles, /api/snippets, /api/scan', async () => {
+    const statusRes = await apiReq(baseUrl, '/api/status');
+    assert(statusRes.status === 200 && statusRes.json && statusRes.json.ok, 'GET /api/status failed');
+
+    const profRes = await apiReq(baseUrl, '/api/profiles');
+    assert(profRes.status === 200 && profRes.json && profRes.json.ok, 'GET /api/profiles failed');
+    const profiles = profRes.json.profiles || profRes.json.data || [];
+    assert(Array.isArray(profiles) && profiles.some((p) => p.id === 'demo-pi5'), 'Missing demo-pi5 profile');
+
+    const snipRes = await apiReq(baseUrl, '/api/snippets');
+    assert(snipRes.status === 200 && snipRes.json && snipRes.json.ok, 'GET /api/snippets failed');
+    const snippets = snipRes.json.snippets || snipRes.json.data || [];
+    assert(Array.isArray(snippets) && snippets.length >= 16, `Expected >= 16 snippets, got ${snippets.length}`);
+
+    const scanRes = await apiReq(baseUrl, '/api/scan');
+    assert(scanRes.status === 200 && scanRes.json && scanRes.json.ok, 'GET /api/scan failed');
+    const devices = scanRes.json.devices || scanRes.json.hosts || scanRes.json.results || [];
+    assert(Array.isArray(devices) && devices.length >= 1, 'Expected at least 1 discovered/simulator device from /api/scan');
+
+    return `profiles=${profiles.length}, snippets=${snippets.length}, scan=${devices.length}`;
+  });
+
+  await step('3b. POST /api/connect (demo-pi5 simulator + sshManager interface)', async () => {
+    const sshManager = require(path.join(ROOT_DIR, 'src/backend/ssh-manager.js'));
+    const mgr = sshManager.sshManager || sshManager;
+    for (const fnName of [
+      'connect',
+      'disconnect',
+      'getSession',
+      'listSessions',
+      'execCommand',
+      'createInteractiveShell',
+      'getSftpAdapter',
+      'getDemoState',
+      'createPortForward',
+      'removePortForward',
+      'listPortForwards',
+    ]) {
+      assert(typeof mgr[fnName] === 'function', `sshManager missing method: ${fnName}`);
+    }
+
+    const connRes = await apiReq(baseUrl, '/api/connect', {
+      method: 'POST',
+      body: { profileId: 'demo-pi5', id: 'demo-pi5', authType: 'demo', host: 'raspberrypi.local', username: 'pi' },
+    });
+    assert(connRes.status === 200 && connRes.json && connRes.json.ok, `POST /api/connect failed: ${connRes.text}`);
+    sessionId = connRes.json.sessionId || (connRes.json.session && connRes.json.session.sessionId);
+    assert(sessionId, 'POST /api/connect did not return sessionId');
+    return `Connected sessionId=${sessionId}`;
+  });
+
+  await step('3c. POST /api/exec (vcgencmd measure_temp & uname -a + history check)', async () => {
+    const res1 = await apiReq(baseUrl, '/api/exec', {
+      method: 'POST',
+      body: { sessionId, command: 'vcgencmd measure_temp' },
+    });
+    assert(res1.status === 200 && res1.json && res1.json.ok, `exec vcgencmd failed: ${res1.text}`);
+    assert(String(res1.json.stdout).includes('temp='), `Unexpected vcgencmd stdout: ${res1.json.stdout}`);
+
+    const res2 = await apiReq(baseUrl, '/api/exec', {
+      method: 'POST',
+      body: { sessionId, command: 'uname -a' },
+    });
+    assert(res2.status === 200 && res2.json && res2.json.ok, `exec uname -a failed: ${res2.text}`);
+    assert(String(res2.json.stdout).toLowerCase().includes('linux'), `Unexpected uname stdout: ${res2.json.stdout}`);
+
+    const histRes = await apiReq(baseUrl, '/api/history');
+    assert(histRes.status === 200 && histRes.json && histRes.json.ok, 'GET /api/history failed');
+    const history = histRes.json.history || histRes.json.items || [];
+    assert(Array.isArray(history) && history.length >= 2, 'Commands were not recorded in history');
+    return `stdout="${res1.json.stdout.trim()}", historyCount=${history.length}`;
+  });
+
+  await step('3d. Local FS endpoints (/api/fs/local/drives & /api/fs/local/list)', async () => {
+    const drivesRes = await apiReq(baseUrl, '/api/fs/local/drives');
+    assert(drivesRes.status === 200 && drivesRes.json && drivesRes.json.ok, `GET /api/fs/local/drives failed: ${drivesRes.text}`);
+    assert(Array.isArray(drivesRes.json.drives) && drivesRes.json.drives.length > 0, 'No drives returned');
+    assert(Array.isArray(drivesRes.json.shortcuts) && drivesRes.json.shortcuts.length > 0, 'No shortcuts returned');
+
+    const listRes = await apiReq(baseUrl, `/api/fs/local/list?path=${encodeURIComponent(ROOT_DIR)}`);
+    assert(listRes.status === 200 && listRes.json && listRes.json.ok, `GET /api/fs/local/list failed: ${listRes.text}`);
+    assert(Array.isArray(listRes.json.items) && listRes.json.items.some((i) => i.name === 'package.json'), 'package.json not found in local workspace listing');
+    return `drives=${drivesRes.json.drives.join(',')}, workspaceItems=${listRes.json.items.length}`;
+  });
+
+  await step('3e. Remote FS endpoints (list, mkdir, write, read, chmod)', async () => {
+    const list1 = await apiReq(baseUrl, `/api/fs/remote/list?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent('/home/pi')}`);
+    assert(list1.status === 200 && list1.json && list1.json.ok, `GET /api/fs/remote/list failed: ${list1.text}`);
+    assert(Array.isArray(list1.json.items) && list1.json.items.length > 0, 'Remote /home/pi is empty');
+
+    const testDir = '/home/pi/verify_dir';
+    const mkdirRes = await apiReq(baseUrl, '/api/fs/remote/mkdir', {
+      method: 'POST',
+      body: { sessionId, path: testDir, remotePath: testDir },
+    });
+    assert(mkdirRes.status === 200 && mkdirRes.json && mkdirRes.json.ok, `POST /api/fs/remote/mkdir failed: ${mkdirRes.text}`);
+
+    const testFile = '/home/pi/verify_dir/hello.sh';
+    const testContent = '#!/bin/bash\necho "Verified on Pi 5"\n';
+    const writeRes = await apiReq(baseUrl, '/api/fs/remote/write', {
+      method: 'POST',
+      body: { sessionId, path: testFile, remotePath: testFile, content: testContent },
+    });
+    assert(writeRes.status === 200 && writeRes.json && writeRes.json.ok, `POST /api/fs/remote/write failed: ${writeRes.text}`);
+
+    const readRes = await apiReq(
+      baseUrl,
+      `/api/fs/remote/read?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(testFile)}`
+    );
+    assert(readRes.status === 200 && readRes.json && readRes.json.ok, `GET /api/fs/remote/read failed: ${readRes.text}`);
+    assert(readRes.json.content === testContent, `Remote read content mismatch: ${readRes.json.content}`);
+
+    const chmodRes = await apiReq(baseUrl, '/api/fs/remote/chmod', {
+      method: 'POST',
+      body: { sessionId, path: testFile, remotePath: testFile, mode: '755', octalMode: '0755' },
+    });
+    assert(chmodRes.status === 200 && chmodRes.json && chmodRes.json.ok, `POST /api/fs/remote/chmod failed: ${chmodRes.text}`);
+
+    const list2 = await apiReq(baseUrl, `/api/fs/remote/list?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(testDir)}`);
+    assert(list2.status === 200 && list2.json && list2.json.ok, 'GET /api/fs/remote/list on new folder failed');
+    const item = list2.json.items.find((i) => i.name === 'hello.sh');
+    assert(item, 'hello.sh not found in /home/pi/verify_dir');
+    return `Created ${testFile}, verified content & chmod (${item.octalMode || item.permissions})`;
+  });
+
+  await step('3f. Bidirectional File Transfer (Upload, Download, Upload-Drop, Stage-Drag)', async () => {
+    const tmpLocalDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pipulse-verify-'));
+    const localUploadFile = path.join(tmpLocalDir, 'from_windows.txt');
+    const uploadPayload = `Windows -> Raspberry Pi transfer payload @ ${Date.now()}`;
+    fs.writeFileSync(localUploadFile, uploadPayload, 'utf8');
+
+    // 1) Upload local Windows file -> Remote Pi
+    const upRes = await apiReq(baseUrl, '/api/fs/transfer', {
+      method: 'POST',
+      body: {
+        sessionId,
+        direction: 'upload',
+        items: [localUploadFile],
+        destinationDir: '/home/pi/verify_dir',
+      },
+    });
+    assert(upRes.status === 200 && upRes.json && upRes.json.ok, `Upload transfer failed: ${upRes.text}`);
+
+    const checkRemote = await apiReq(
+      baseUrl,
+      `/api/fs/remote/read?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent('/home/pi/verify_dir/from_windows.txt')}`
+    );
+    assert(
+      checkRemote.status === 200 && checkRemote.json && checkRemote.json.content === uploadPayload,
+      `Uploaded file content mismatch on Remote Pi: ${checkRemote.text}`
+    );
+
+    // 2) Download Remote Pi file -> Local Windows temp folder
+    const downloadDestDir = path.join(tmpLocalDir, 'downloaded');
+    fs.mkdirSync(downloadDestDir, { recursive: true });
+    const downRes = await apiReq(baseUrl, '/api/fs/transfer', {
+      method: 'POST',
+      body: {
+        sessionId,
+        direction: 'download',
+        items: ['/home/pi/verify_dir/hello.sh'],
+        destinationDir: downloadDestDir,
+      },
+    });
+    assert(downRes.status === 200 && downRes.json && downRes.json.ok, `Download transfer failed: ${downRes.text}`);
+    const downloadedFile = path.join(downloadDestDir, 'hello.sh');
+    assert(fs.existsSync(downloadedFile), `Downloaded file missing on Windows disk: ${downloadedFile}`);
+    const downloadedText = fs.readFileSync(downloadedFile, 'utf8');
+    assert(downloadedText.includes('Verified on Pi 5'), 'Downloaded file content mismatch');
+
+    // 3) Upload dropped file buffer via POST /api/fs/upload-drop (multipart FormData)
+    const formData = new FormData();
+    formData.append('sessionId', sessionId);
+    formData.append('remoteDir', '/home/pi/verify_dir');
+    const dropContent = 'Dropped via HTML5 Drag and Drop!';
+    const blob = new Blob([dropContent], { type: 'text/plain' });
+    formData.append('files', blob, 'dropped_file.txt');
+
+    const dropRes = await fetch(`${baseUrl}/api/fs/upload-drop`, {
+      method: 'POST',
+      body: formData,
+    });
+    const dropJson = await dropRes.json();
+    assert(dropRes.status === 200 && dropJson && dropJson.ok, `upload-drop failed: ${JSON.stringify(dropJson)}`);
+
+    const verifyDrop = await apiReq(
+      baseUrl,
+      `/api/fs/remote/read?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent('/home/pi/verify_dir/dropped_file.txt')}`
+    );
+    assert(verifyDrop.status === 200 && verifyDrop.json && verifyDrop.json.content === dropContent, 'Dropped file not found on remote Pi');
+
+    // 4) Stage remote file for native Windows Explorer drag-out via POST /api/fs/stage-drag
+    const stageRes = await apiReq(baseUrl, '/api/fs/stage-drag', {
+      method: 'POST',
+      body: { sessionId, remotePath: '/home/pi/verify_dir/dropped_file.txt', path: '/home/pi/verify_dir/dropped_file.txt' },
+    });
+    assert(stageRes.status === 200 && stageRes.json && stageRes.json.ok, `stage-drag failed: ${stageRes.text}`);
+    assert(stageRes.json.localTempPath && fs.existsSync(stageRes.json.localTempPath), 'stage-drag localTempPath does not exist on Windows disk');
+
+    // Cleanup temp folder
+    fs.rmSync(tmpLocalDir, { recursive: true, force: true });
+    return 'Upload, Download, Multipart Drop Upload, and Native Drag Staging all verified';
+  });
+
+  await step('3g. Hardware & GPIO endpoints (/api/telemetry & /api/gpio)', async () => {
+    const telRes = await apiReq(baseUrl, `/api/telemetry?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(telRes.status === 200 && telRes.json && telRes.json.ok, `GET /api/telemetry failed: ${telRes.text}`);
+    const tel = telRes.json.telemetry || telRes.json.data || telRes.json;
+    assert(tel.cpu && tel.thermal && tel.memory && Array.isArray(tel.disks), 'Telemetry missing required subsections');
+
+    const gpioRes = await apiReq(baseUrl, `/api/gpio?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(gpioRes.status === 200 && gpioRes.json && gpioRes.json.ok, `GET /api/gpio failed: ${gpioRes.text}`);
+    const pins = gpioRes.json.pins || gpioRes.json.header || [];
+    assert(Array.isArray(pins) && pins.length === 40, `Expected 40 physical header pins, got ${pins.length}`);
+
+    const setRes = await apiReq(baseUrl, '/api/gpio', {
+      method: 'POST',
+      body: { sessionId, bcm: 18, mode: 'OUT', value: 1, pull: 'UP' },
+    });
+    assert(setRes.status === 200 && setRes.json && setRes.json.ok, `POST /api/gpio failed: ${setRes.text}`);
+
+    const gpioRes2 = await apiReq(baseUrl, `/api/gpio?sessionId=${encodeURIComponent(sessionId)}`);
+    const pins2 = gpioRes2.json.pins || gpioRes2.json.header || [];
+    const pin18 = pins2.find((p) => p.bcm === 18);
+    assert(pin18 && pin18.mode === 'OUT' && Number(pin18.value) === 1, `BCM 18 state did not persist: ${JSON.stringify(pin18)}`);
+    return `40-pin header OK, BCM 18 set to OUT/HIGH`;
+  });
+
+  await step('3h. System Studio: Processes, Services, Cron, Raspi-Config', async () => {
+    // Processes
+    const procRes = await apiReq(baseUrl, `/api/processes?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(procRes.status === 200 && procRes.json && procRes.json.ok, `GET /api/processes failed: ${procRes.text}`);
+    const procs = procRes.json.processes || [];
+    assert(Array.isArray(procs) && procs.length > 0, 'Expected non-empty processes list');
+    const targetPid = procs[procs.length - 1].pid;
+    const killRes = await apiReq(baseUrl, '/api/processes/kill', {
+      method: 'POST',
+      body: { sessionId, pid: targetPid, signal: 'TERM' },
+    });
+    assert(killRes.status === 200 && killRes.json && killRes.json.ok, `POST /api/processes/kill failed: ${killRes.text}`);
+
+    // Services
+    const svcRes = await apiReq(baseUrl, `/api/services?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(svcRes.status === 200 && svcRes.json && svcRes.json.ok, `GET /api/services failed: ${svcRes.text}`);
+    const services = svcRes.json.services || [];
+    assert(Array.isArray(services) && services.length > 0, 'Expected non-empty services list');
+    const svcName = services[0].name || 'nginx.service';
+
+    const actRes = await apiReq(baseUrl, '/api/services/action', {
+      method: 'POST',
+      body: { sessionId, service: svcName, serviceName: svcName, action: 'restart' },
+    });
+    assert(actRes.status === 200 && actRes.json && actRes.json.ok, `POST /api/services/action failed: ${actRes.text}`);
+
+    const logsRes = await apiReq(
+      baseUrl,
+      `/api/services/logs?sessionId=${encodeURIComponent(sessionId)}&service=${encodeURIComponent(svcName)}`
+    );
+    assert(logsRes.status === 200 && logsRes.json && logsRes.json.ok, `GET /api/services/logs failed: ${logsRes.text}`);
+    assert(typeof logsRes.json.logs === 'string' && logsRes.json.logs.length > 0, 'Service logs empty');
+
+    // Cron
+    const cronRes = await apiReq(baseUrl, `/api/cron?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(cronRes.status === 200 && cronRes.json && cronRes.json.ok, `GET /api/cron failed: ${cronRes.text}`);
+    const newLines = ['@reboot /usr/bin/python3 /home/pi/projects/sensor_logger.py', '*/5 * * * * /usr/bin/vcgencmd measure_temp >> /tmp/temp.log'];
+    const saveCron = await apiReq(baseUrl, '/api/cron', {
+      method: 'POST',
+      body: { sessionId, lines: newLines, entries: newLines },
+    });
+    assert(saveCron.status === 200 && saveCron.json && saveCron.json.ok, `POST /api/cron failed: ${saveCron.text}`);
+
+    // Raspi-Config
+    const rcRes = await apiReq(baseUrl, `/api/raspi-config?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(rcRes.status === 200 && rcRes.json && rcRes.json.ok, `GET /api/raspi-config failed: ${rcRes.text}`);
+    const setRc = await apiReq(baseUrl, '/api/raspi-config', {
+      method: 'POST',
+      body: { sessionId, key: 'i2c', enabled: true },
+    });
+    assert(setRc.status === 200 && setRc.json && setRc.json.ok, `POST /api/raspi-config failed: ${setRc.text}`);
+
+    return `Processes(${procs.length}), Services(${services.length}), Cron, and Raspi-Config verified`;
+  });
+
+  await step('3i. Network & Live SSH Port Forwarding (/api/network & /api/network/forward)', async () => {
+    const netRes = await apiReq(baseUrl, `/api/network?sessionId=${encodeURIComponent(sessionId)}`);
+    assert(netRes.status === 200 && netRes.json && netRes.json.ok, `GET /api/network failed: ${netRes.text}`);
+
+    const freeLocalPort = await getFreePort();
+    const fwdRes = await apiReq(baseUrl, '/api/network/forward', {
+      method: 'POST',
+      body: {
+        sessionId,
+        localPort: freeLocalPort,
+        remoteHost: '127.0.0.1',
+        remotePort: 80,
+      },
+    });
+    assert(fwdRes.status === 200 && fwdRes.json && fwdRes.json.ok, `POST /api/network/forward failed: ${fwdRes.text}`);
+    const fwd = fwdRes.json.forward || fwdRes.json.tunnel || fwdRes.json;
+    const fwdId = fwd.id || (fwdRes.json.forwards && fwdRes.json.forwards[0] && fwdRes.json.forwards[0].id);
+    assert(fwdId, `Forward response missing id: ${fwdRes.text}`);
+
+    // Verify local forwarded port actually responds to HTTP GET!
+    const probe = await httpGetText(`http://127.0.0.1:${freeLocalPort}/`);
+    assert(probe.status === 200 && probe.body.length > 0, `Forwarded port ${freeLocalPort} did not respond with HTTP 200`);
+
+    const delRes = await apiReq(
+      baseUrl,
+      `/api/network/forward/${encodeURIComponent(fwdId)}?sessionId=${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' }
+    );
+    assert(delRes.status === 200 && delRes.json && delRes.json.ok, `DELETE /api/network/forward/${fwdId} failed: ${delRes.text}`);
+    return `Tunnel 127.0.0.1:${freeLocalPort} -> Pi:80 responded HTTP 200 and closed cleanly`;
+  });
+
+  // 4. WebSocket /ws interactive PTY verification
+  await step('4. WebSocket /ws interactive PTY shell (term:open -> term:input -> term:data)', async () => {
+    const WebSocket = require('ws');
+    const wsUrl = baseUrl.replace('http://', 'ws://') + '/ws';
+
+    const receivedOutput = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      let buffer = '';
+      let sentEcho = false;
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error(`WebSocket PTY timeout. Received so far: ${JSON.stringify(buffer)}`));
+      }, 6000);
+
+      ws.on('open', () => {
+        ws.send(
+          JSON.stringify({
+            type: 'term:open',
+            termId: 'verify-term-1',
+            sessionId,
+            cols: 100,
+            rows: 28,
+          })
+        );
+      });
+
+      ws.on('message', (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          if (msg.type === 'term:data' && msg.termId === 'verify-term-1') {
+            buffer += msg.data || '';
+            if (!sentEcho) {
+              sentEcho = true;
+              ws.send(
+                JSON.stringify({
+                  type: 'term:input',
+                  termId: 'verify-term-1',
+                  sessionId,
+                  data: 'echo HELLO_PI\n',
+                })
+              );
+            }
+            if (buffer.includes('HELLO_PI')) {
+              clearTimeout(timer);
+              ws.send(JSON.stringify({ type: 'term:close', termId: 'verify-term-1', sessionId }));
+              ws.close();
+              resolve(buffer);
+            }
+          }
+        } catch (err) {
+          // ignore non-json
+        }
+      });
+
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    assert(receivedOutput.includes('HELLO_PI'), 'PTY output missing HELLO_PI');
+    return 'Interactive PTY shell echoed HELLO_PI over WebSocket';
+  });
+
+  await step('4b. WebSocket /ws telemetry subscription & remote cleanup', async () => {
+    const WebSocket = require('ws');
+    const wsUrl = baseUrl.replace('http://', 'ws://') + '/ws';
+
+    const telData = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      const timer = setTimeout(() => {
+        ws.close();
+        reject(new Error('WebSocket telemetry:update timeout'));
+      }, 4000);
+
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'telemetry:subscribe', sessionId, intervalMs: 1000 }));
+      });
+
+      ws.on('message', (raw) => {
+        try {
+          const msg = JSON.parse(raw.toString());
+          if (msg.type === 'telemetry:update' && msg.data) {
+            clearTimeout(timer);
+            ws.send(JSON.stringify({ type: 'telemetry:unsubscribe' }));
+            ws.close();
+            resolve(msg.data);
+          }
+        } catch (_) {}
+      });
+
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    assert(telData && telData.cpu && telData.thermal, 'Invalid telemetry:update payload');
+
+    // Clean up temporary remote directory created during test
+    const delRemote = await apiReq(baseUrl, '/api/fs/remote/delete', {
+      method: 'POST',
+      body: { sessionId, path: '/home/pi/verify_dir', isDirectory: true },
+    });
+    assert(delRemote.status === 200 && delRemote.json && delRemote.json.ok, 'Remote cleanup delete failed');
+
+    // Clear test history & completed transfer queue
+    await apiReq(baseUrl, '/api/history', { method: 'DELETE' });
+    await apiReq(baseUrl, '/api/fs/transfers', { method: 'DELETE' });
+
+    return `Live WS telemetry received (CPU ${telData.cpu.usagePercent}%, Temp ${telData.thermal.tempC}°C) & state cleaned`;
+  });
+
+  // Close server cleanly
+  if (serverInfo && serverInfo.server) {
+    serverInfo.server.close();
+  }
+
+  console.log('\n==============================================================');
+  console.log(` Verification Summary: ${results.filter((r) => r.ok).length}/${results.length} Passed, ${failures} Failed`);
+  console.log('==============================================================');
+
+  if (failures > 0) {
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error('Fatal error in verify-all.js:', err);
+  process.exit(1);
+});
