@@ -1,0 +1,369 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680">
+  <defs>
+    <linearGradient id="winBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080c14"/>
+      <stop offset="100%" stop-color="#0c1220"/>
+    </linearGradient>
+    <linearGradient id="panelHeader" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="activeNav" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff2a6d" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ff2a6d" stop-opacity="0.03"/>
+    </linearGradient>
+    <linearGradient id="transferGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Window Frame -->
+  <rect width="1200" height="680" rx="14" fill="url(#winBg)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Top Custom Windows Frameless Titlebar -->
+  <rect x="2" y="2" width="1196" height="44" rx="12" fill="#060911"/>
+  <line x1="0" y1="46" x2="1200" y2="46" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- App Brand in Titlebar -->
+  <circle cx="24" cy="24" r="9" fill="#ff2a6d"/>
+  <path d="M 18 24 L 21 24 L 23 19 L 25 29 L 27 21 L 29 24 L 31 24" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+  <text x="42" y="29" fill="#f8fafc" font-family="Segoe UI, Inter, sans-serif" font-size="14" font-weight="700">PiPulse Studio</text>
+  <rect x="148" y="14" width="46" height="20" rx="5" fill="#1e293b"/>
+  <text x="156" y="28" fill="#94a3b8" font-family="Consolas, monospace" font-size="11">v1.0.0</text>
+
+  <!-- Active Connection Status Pill in Titlebar -->
+  <g transform="translate(215, 10)">
+    <rect width="310" height="28" rx="14" fill="#064e3b" fill-opacity="0.4" stroke="#10b981" stroke-width="1"/>
+    <circle cx="16" cy="14" r="4.5" fill="#10b981"/>
+    <text x="28" y="18.5" fill="#d1fae5" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">
+      Connected: Raspberry Pi 5 (192.168.1.100:22)
+    </text>
+  </g>
+
+  <!-- Live Header Telemetry Mini-Badges -->
+  <g transform="translate(540, 11)" font-family="Consolas, monospace" font-size="11.5">
+    <rect x="0" y="0" width="94" height="26" rx="6" fill="#111827" stroke="#1e293b"/>
+    <text x="10" y="17" fill="#94a3b8">CPU <tspan fill="#38bdf8" font-weight="700">24.2%</tspan></text>
+
+    <rect x="102" y="0" width="104" height="26" rx="6" fill="#111827" stroke="#1e293b"/>
+    <text x="112" y="17" fill="#94a3b8">TEMP <tspan fill="#10b981" font-weight="700">46.2°C</tspan></text>
+
+    <rect x="214" y="0" width="128" height="26" rx="6" fill="#111827" stroke="#1e293b"/>
+    <text x="224" y="17" fill="#94a3b8">RAM <tspan fill="#a855f7" font-weight="700">1.8 / 8.0G</tspan></text>
+
+    <rect x="350" y="0" width="145" height="26" rx="6" fill="#111827" stroke="#334155"/>
+    <text x="362" y="17" fill="#cbd5e1">⌘ Ctrl+K Palette</text>
+  </g>
+
+  <!-- Windows Minimize / Maximize / Close Controls -->
+  <g transform="translate(1095, 14)" stroke="#94a3b8" stroke-width="1.4" fill="none">
+    <line x1="10" y1="12" x2="22" y2="12"/>
+    <rect x="42" y="5" width="12" height="12" rx="1"/>
+    <line x1="74" y1="5" x2="86" y2="17" stroke="#f87171"/>
+    <line x1="86" y1="5" x2="74" y2="17" stroke="#f87171"/>
+  </g>
+
+  <!-- ==================== LEFT NAVIGATION SIDEBAR ==================== -->
+  <rect x="2" y="47" width="215" height="631" fill="#090d16"/>
+  <line x1="217" y1="47" x2="217" y2="678" stroke="#1e293b" stroke-width="1.5"/>
+
+  <g transform="translate(12, 62)" font-family="Segoe UI, Inter, sans-serif" font-size="13" font-weight="600">
+    <text x="10" y="14" fill="#64748b" font-size="10.5" letter-spacing="1.2">MISSION STUDIOS</text>
+
+    <!-- Nav 1: Active Split Workspace -->
+    <g transform="translate(0, 26)">
+      <rect width="192" height="38" rx="8" fill="url(#activeNav)" stroke="#ff2a6d" stroke-width="1"/>
+      <rect x="0" y="7" width="3.5" height="24" rx="2" fill="#ff2a6d"/>
+      <text x="16" y="24" fill="#ffffff">⚡ Mission Workspace</text>
+    </g>
+
+    <!-- Nav 2 -->
+    <g transform="translate(0, 72)">
+      <rect width="192" height="36" rx="8" fill="#111827" fill-opacity="0.5"/>
+      <text x="16" y="23" fill="#94a3b8">🖥️ SSH Terminal &amp; Deck</text>
+    </g>
+
+    <!-- Nav 3 -->
+    <g transform="translate(0, 114)">
+      <rect width="192" height="36" rx="8" fill="#111827" fill-opacity="0.5"/>
+      <text x="16" y="23" fill="#94a3b8">📂 4-Way SFTP Studio</text>
+    </g>
+
+    <!-- Nav 4 -->
+    <g transform="translate(0, 156)">
+      <rect width="192" height="36" rx="8" fill="#111827" fill-opacity="0.5"/>
+      <text x="16" y="23" fill="#94a3b8">📊 Telemetry &amp; 40-Pin GPIO</text>
+    </g>
+
+    <!-- Nav 5 -->
+    <g transform="translate(0, 198)">
+      <rect width="192" height="36" rx="8" fill="#111827" fill-opacity="0.5"/>
+      <text x="16" y="23" fill="#94a3b8">⚙️ System, Services &amp; Cron</text>
+    </g>
+
+    <!-- Saved Profiles Card -->
+    <text x="10" y="264" fill="#64748b" font-size="10.5" letter-spacing="1.2">SAVED PI PROFILES</text>
+    <g transform="translate(0, 276)">
+      <rect width="192" height="62" rx="8" fill="#111827" stroke="#10b981" stroke-width="1"/>
+      <circle cx="16" cy="20" r="4" fill="#10b981"/>
+      <text x="28" y="24" fill="#f1f5f9" font-size="12.5">Pi 5 Lab Node (8GB)</text>
+      <text x="28" y="44" fill="#64748b" font-family="Consolas, monospace" font-size="11">pi@192.168.1.100:22</text>
+    </g>
+    <g transform="translate(0, 346)">
+      <rect width="192" height="58" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="16" cy="20" r="4" fill="#38bdf8"/>
+      <text x="28" y="24" fill="#cbd5e1" font-size="12.5">Pi 5 Live Simulator</text>
+      <text x="28" y="42" fill="#64748b" font-family="Consolas, monospace" font-size="11">In-Memory Virtual Pi 5</text>
+    </g>
+
+    <!-- Quick Board Info Box -->
+    <g transform="translate(0, 420)">
+      <rect width="192" height="175" rx="8" fill="#0b1120" stroke="#1e293b"/>
+      <text x="12" y="22" fill="#94a3b8" font-size="11">HARDWARE IDENTITY</text>
+      <text x="12" y="44" fill="#e2e8f0" font-size="12" font-weight="600">Raspberry Pi 5 Model B</text>
+      <text x="12" y="64" fill="#64748b" font-family="Consolas, monospace" font-size="11">SoC: BCM2712 (Cortex-A76)</text>
+      <text x="12" y="82" fill="#64748b" font-family="Consolas, monospace" font-size="11">OS:  Debian 12 (bookworm)</text>
+      <text x="12" y="100" fill="#64748b" font-family="Consolas, monospace" font-size="11">Kernel: 6.6.31+rpt-rpi-2712</text>
+      <text x="12" y="118" fill="#64748b" font-family="Consolas, monospace" font-size="11">Uptime: 14d 06h 42m</text>
+      <rect x="12" y="134" width="168" height="26" rx="5" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-width="0.8"/>
+      <text x="22" y="151" fill="#6ee7b7" font-family="Consolas, monospace" font-size="11">PWR: 0x0 (No Undervolt)</text>
+    </g>
+  </g>
+
+  <!-- ==================== UPPER SPLIT PANE: INTERACTIVE SSH TERMINAL & MACRO DECK ==================== -->
+  <g transform="translate(228, 56)">
+    <!-- Terminal Pane Container -->
+    <rect x="0" y="0" width="670" height="275" rx="10" fill="#070a12" stroke="#1e293b" stroke-width="1.5"/>
+    <rect x="1" y="1" width="668" height="36" rx="9" fill="url(#panelHeader)"/>
+    <line x1="0" y1="37" x2="670" y2="37" stroke="#1e293b"/>
+
+    <!-- Terminal Tabs -->
+    <rect x="10" y="6" width="150" height="26" rx="6" fill="#1e293b"/>
+    <circle cx="22" cy="19" r="3.5" fill="#10b981"/>
+    <text x="32" y="23" fill="#f8fafc" font-family="Consolas, monospace" font-size="11.5" font-weight="600">1: pi@raspberrypi</text>
+
+    <rect x="166" y="6" width="142" height="26" rx="6" fill="#0f172a" stroke="#1e293b"/>
+    <text x="178" y="23" fill="#94a3b8" font-family="Consolas, monospace" font-size="11.5">2: journalctl -f</text>
+
+    <rect x="314" y="6" width="26" height="26" rx="6" fill="#0f172a" stroke="#334155"/>
+    <text x="322" y="24" fill="#cbd5e1" font-family="Consolas, monospace" font-size="14">+</text>
+
+    <text x="530" y="23" fill="#64748b" font-family="Consolas, monospace" font-size="11">PTY: xterm-256color</text>
+
+    <!-- Terminal Prompt & ANSI Output -->
+    <g transform="translate(16, 56)" font-family="Consolas, 'JetBrains Mono', monospace" font-size="12.5">
+      <text x="0" y="0">
+        <tspan fill="#10b981" font-weight="700">pi@raspberrypi</tspan><tspan fill="#94a3b8">:</tspan><tspan fill="#38bdf8" font-weight="700">~</tspan><tspan fill="#f8fafc">$ vcgencmd measure_temp &amp;&amp; vcgencmd get_throttled</tspan>
+      </text>
+      <text x="0" y="20" fill="#fbbf24">temp=46.2'C</text>
+      <text x="110" y="20" fill="#34d399">throttled=0x0 (Healthy Power &amp; Thermal State)</text>
+
+      <text x="0" y="46">
+        <tspan fill="#10b981" font-weight="700">pi@raspberrypi</tspan><tspan fill="#94a3b8">:</tspan><tspan fill="#38bdf8" font-weight="700">~</tspan><tspan fill="#f8fafc">$ pinctrl get 18,23,24</tspan>
+      </text>
+      <text x="0" y="66" fill="#cbd5e1">18: op dh pd | hi // GPIO18 = output HIGH (3.3V Active)</text>
+      <text x="0" y="84" fill="#cbd5e1">23: ip    pu | hi // GPIO23 = input  HIGH (Pull-Up)</text>
+      <text x="0" y="102" fill="#cbd5e1">24: op dl pd | lo // GPIO24 = output LOW  (0.0V)</text>
+
+      <text x="0" y="128">
+        <tspan fill="#10b981" font-weight="700">pi@raspberrypi</tspan><tspan fill="#94a3b8">:</tspan><tspan fill="#38bdf8" font-weight="700">~</tspan><tspan fill="#f8fafc">$ ls -la /home/pi/projects/rover-telemetry</tspan>
+      </text>
+      <text x="0" y="148" fill="#94a3b8">drwxr-xr-x 4 pi pi  4096 Nov 27 14:20 <tspan fill="#38bdf8" font-weight="700">.</tspan></text>
+      <text x="0" y="166" fill="#94a3b8">-rwxr-xr-x 1 pi pi 18420 Nov 27 14:19 <tspan fill="#10b981" font-weight="700">sensor_daemon.py</tspan></text>
+      <text x="0" y="184" fill="#94a3b8">-rw-r--r-- 1 pi pi  2048 Nov 27 14:15 <tspan fill="#f1f5f9">config.yaml</tspan></text>
+
+      <text x="0" y="206">
+        <tspan fill="#10b981" font-weight="700">pi@raspberrypi</tspan><tspan fill="#94a3b8">:</tspan><tspan fill="#38bdf8" font-weight="700">~</tspan><tspan fill="#f8fafc">$ </tspan>
+      </text>
+      <rect x="132" y="193" width="8" height="15" fill="#ff2a6d"/>
+    </g>
+
+    <!-- Right-side Quick Command Macro Deck -->
+    <g transform="translate(682, 0)">
+      <rect x="0" y="0" width="278" height="275" rx="10" fill="#090d16" stroke="#1e293b" stroke-width="1.5"/>
+      <rect x="1" y="1" width="276" height="36" rx="9" fill="url(#panelHeader)"/>
+      <line x1="0" y1="37" x2="278" y2="37" stroke="#1e293b"/>
+      <text x="14" y="24" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="12.5" font-weight="700">⚡ 1-Click Command Deck (17)</text>
+
+      <g transform="translate(10, 46)" font-family="Segoe UI, sans-serif" font-size="11.5" font-weight="600">
+        <rect x="0" y="0" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="10" y="16" fill="#38bdf8">📦 System Update</text>
+        <text x="10" y="31" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">apt update &amp;&amp; upgrade</text>
+
+        <rect x="134" y="0" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="144" y="16" fill="#10b981">🌡️ SoC Thermal</text>
+        <text x="144" y="31" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">vcgencmd measure_temp</text>
+
+        <rect x="0" y="45" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="10" y="61" fill="#a855f7">📌 40-Pin Pinout</text>
+        <text x="10" y="76" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">pinout / pinctrl</text>
+
+        <rect x="134" y="45" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="144" y="61" fill="#fbbf24">🌐 IP &amp; Interfaces</text>
+        <text x="144" y="76" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">ip -br addr show</text>
+
+        <rect x="0" y="90" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="10" y="106" fill="#34d399">💾 Disk &amp; Mounts</text>
+        <text x="10" y="121" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">df -hT &amp;&amp; lsblk</text>
+
+        <rect x="134" y="90" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="144" y="106" fill="#f472b6">🐳 Docker Status</text>
+        <text x="144" y="121" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">docker ps --format</text>
+
+        <rect x="0" y="135" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="10" y="151" fill="#60a5fa">📜 Kernel dmesg</text>
+        <text x="10" y="166" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">dmesg -T | tail -25</text>
+
+        <rect x="134" y="135" width="124" height="38" rx="6" fill="#111827" stroke="#334155"/>
+        <text x="144" y="151" fill="#fb923c">🔌 USB &amp; PCIe</text>
+        <text x="144" y="166" fill="#64748b" font-family="Consolas, monospace" font-size="9.5">lsusb &amp;&amp; lspci</text>
+
+        <rect x="0" y="180" width="124" height="36" rx="6" fill="#3f1d2e" stroke="#ff2a6d"/>
+        <text x="18" y="203" fill="#fda4af">🔄 Reboot Pi</text>
+
+        <rect x="134" y="180" width="124" height="36" rx="6" fill="#1e293b" stroke="#475569"/>
+        <text x="148" y="203" fill="#e2e8f0">+ Custom Macro</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== LOWER SPLIT PANE: 4-WAY DRAG & DROP SFTP FILE STUDIO ==================== -->
+  <g transform="translate(228, 342)">
+    <rect x="0" y="0" width="960" height="326" rx="10" fill="#090d16" stroke="#1e293b" stroke-width="1.5"/>
+    <rect x="1" y="1" width="958" height="38" rx="9" fill="url(#panelHeader)"/>
+    <line x1="0" y1="39" x2="960" y2="39" stroke="#1e293b"/>
+
+    <!-- SFTP Header Bar -->
+    <text x="16" y="25" fill="#f8fafc" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+      📂 4-Way Bidirectional Drag &amp; Drop SFTP File Studio
+    </text>
+    <rect x="370" y="8" width="255" height="24" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1"/>
+    <text x="384" y="24" fill="#7dd3fc" font-family="Segoe UI, sans-serif" font-size="11" font-weight="600">
+      Supports Windows Explorer ⇄ Local ⇄ Remote SFTP
+    </text>
+
+    <!-- Transfer Throughput Progress Indicator -->
+    <g transform="translate(645, 8)">
+      <rect width="300" height="24" rx="6" fill="#0b1120" stroke="#10b981" stroke-width="1"/>
+      <rect x="2" y="2" width="218" height="20" rx="4" fill="url(#transferGrad)" fill-opacity="0.28"/>
+      <text x="10" y="16" fill="#a7f3d0" font-family="Consolas, monospace" font-size="11" font-weight="600">
+        ⬆️ sensor_daemon.py • 100% (14.8 MB/s)
+      </text>
+    </g>
+
+    <!-- LEFT SUB-PANE: LOCAL WINDOWS PC -->
+    <g transform="translate(12, 48)">
+      <rect width="415" height="266" rx="8" fill="#070a12" stroke="#1e293b"/>
+      <rect x="1" y="1" width="413" height="32" rx="7" fill="#111827"/>
+      <text x="12" y="21" fill="#38bdf8" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">💻 Local Windows PC</text>
+      <text x="145" y="21" fill="#94a3b8" font-family="Consolas, monospace" font-size="11">C:\Users\abuta\PiProjects\</text>
+
+      <!-- Table Headers -->
+      <text x="14" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">NAME</text>
+      <text x="260" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">SIZE</text>
+      <text x="335" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">ACTION</text>
+      <line x1="8" y1="56" x2="407" y2="56" stroke="#1e293b"/>
+
+      <!-- File Rows -->
+      <g transform="translate(8, 64)" font-family="Consolas, monospace" font-size="12">
+        <!-- Row 1 (Selected for Drag) -->
+        <rect x="0" y="0" width="399" height="32" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
+        <text x="10" y="21" fill="#f8fafc" font-weight="600">🐍 sensor_daemon.py</text>
+        <text x="252" y="21" fill="#94a3b8">18.4 KB</text>
+        <rect x="325" y="5" width="64" height="22" rx="4" fill="#0284c7"/>
+        <text x="333" y="19" fill="#ffffff" font-size="10.5">Upload →</text>
+
+        <!-- Row 2 -->
+        <rect x="0" y="38" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="58" fill="#e2e8f0">⚙️ config.yaml</text>
+        <text x="252" y="58" fill="#94a3b8">2.0 KB</text>
+        <text x="333" y="58" fill="#38bdf8" font-size="10.5">Edit / →</text>
+
+        <!-- Row 3 -->
+        <rect x="0" y="74" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="94" fill="#e2e8f0">📁 firmware_overlay/</text>
+        <text x="252" y="94" fill="#64748b">&lt;DIR&gt;</text>
+        <text x="333" y="94" fill="#38bdf8" font-size="10.5">Sync →</text>
+
+        <!-- Row 4 -->
+        <rect x="0" y="110" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="130" fill="#e2e8f0">📦 camera_calibration.json</text>
+        <text x="252" y="130" fill="#94a3b8">64.2 KB</text>
+        <text x="333" y="130" fill="#38bdf8" font-size="10.5">Upload →</text>
+
+        <!-- Row 5 -->
+        <rect x="0" y="146" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="166" fill="#e2e8f0">📜 deploy_service.sh</text>
+        <text x="252" y="166" fill="#94a3b8">4.1 KB</text>
+        <text x="333" y="166" fill="#38bdf8" font-size="10.5">Upload →</text>
+      </g>
+    </g>
+
+    <!-- CENTER DRAG & DROP BRIDGE -->
+    <g transform="translate(435, 108)">
+      <rect width="90" height="146" rx="10" fill="#111827" stroke="#334155" stroke-dasharray="4 3"/>
+      <text x="45" y="34" text-anchor="middle" fill="#38bdf8" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">DRAG &amp;</text>
+      <text x="45" y="49" text-anchor="middle" fill="#38bdf8" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">DROP</text>
+
+      <rect x="12" y="62" width="66" height="28" rx="6" fill="#0284c7"/>
+      <text x="45" y="80" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">SFTP →</text>
+
+      <rect x="12" y="98" width="66" height="28" rx="6" fill="#059669"/>
+      <text x="45" y="116" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, sans-serif" font-size="11" font-weight="700">← Pull</text>
+    </g>
+
+    <!-- RIGHT SUB-PANE: REMOTE RASPBERRY PI (SFTP) -->
+    <g transform="translate(533, 48)">
+      <rect width="415" height="266" rx="8" fill="#070a12" stroke="#1e293b"/>
+      <rect x="1" y="1" width="413" height="32" rx="7" fill="#111827"/>
+      <text x="12" y="21" fill="#10b981" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700">🍓 Remote Pi SFTP</text>
+      <text x="138" y="21" fill="#94a3b8" font-family="Consolas, monospace" font-size="11">/home/pi/projects/rover-telemetry</text>
+
+      <!-- Table Headers -->
+      <text x="14" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">NAME</text>
+      <text x="215" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">MODE</text>
+      <text x="275" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">SIZE</text>
+      <text x="335" y="50" fill="#64748b" font-family="Segoe UI, sans-serif" font-size="10.5" font-weight="700">TOOLS</text>
+      <line x1="8" y1="56" x2="407" y2="56" stroke="#1e293b"/>
+
+      <!-- Remote File Rows -->
+      <g transform="translate(8, 64)" font-family="Consolas, monospace" font-size="12">
+        <!-- Row 1 -->
+        <rect x="0" y="0" width="399" height="32" rx="6" fill="#064e3b" fill-opacity="0.35" stroke="#10b981" stroke-width="1"/>
+        <text x="10" y="21" fill="#f8fafc" font-weight="600">🐍 sensor_daemon.py</text>
+        <text x="208" y="21" fill="#34d399">0755</text>
+        <text x="268" y="21" fill="#94a3b8">18.4 KB</text>
+        <text x="328" y="21" fill="#a7f3d0" font-size="10.5">Edit|Chmod</text>
+
+        <!-- Row 2 -->
+        <rect x="0" y="38" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="58" fill="#e2e8f0">⚙️ config.yaml</text>
+        <text x="208" y="58" fill="#94a3b8">0644</text>
+        <text x="268" y="58" fill="#94a3b8">2.0 KB</text>
+        <text x="328" y="58" fill="#38bdf8" font-size="10.5">Edit|Sudo</text>
+
+        <!-- Row 3 -->
+        <rect x="0" y="74" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="94" fill="#e2e8f0">🔒 /boot/firmware/config.txt</text>
+        <text x="208" y="94" fill="#fbbf24">0644</text>
+        <text x="268" y="94" fill="#94a3b8">3.4 KB</text>
+        <text x="328" y="94" fill="#ff2a6d" font-size="10.5">sudo Save</text>
+
+        <!-- Row 4 -->
+        <rect x="0" y="110" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="130" fill="#e2e8f0">📜 rover-telemetry.service</text>
+        <text x="208" y="130" fill="#94a3b8">0644</text>
+        <text x="268" y="130" fill="#94a3b8">1.1 KB</text>
+        <text x="328" y="130" fill="#38bdf8" font-size="10.5">Systemd</text>
+
+        <!-- Row 5 -->
+        <rect x="0" y="146" width="399" height="30" rx="6" fill="#0b1120"/>
+        <text x="10" y="166" fill="#e2e8f0">📦 telemetry_20261127.tar.gz</text>
+        <text x="208" y="166" fill="#94a3b8">0644</text>
+        <text x="268" y="166" fill="#94a3b8">4.8 MB</text>
+        <text x="328" y="166" fill="#10b981" font-size="10.5">← Pull</text>
+      </g>
+    </g>
+  </g>
+</svg>

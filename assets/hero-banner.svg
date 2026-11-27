@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070a12"/>
+      <stop offset="50%" stop-color="#0d1322"/>
+      <stop offset="100%" stop-color="#090d16"/>
+    </linearGradient>
+    <radialGradient id="crimsonGlow" cx="20%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#ff2a6d" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ff2a6d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="emeraldGlow" cx="85%" cy="45%" r="45%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="berryGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff2a6d"/>
+      <stop offset="100%" stop-color="#be123c"/>
+    </linearGradient>
+    <linearGradient id="pulseLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff2a6d" stop-opacity="0"/>
+      <stop offset="20%" stop-color="#ff2a6d" stop-opacity="0.9"/>
+      <stop offset="55%" stop-color="#10b981" stop-opacity="1"/>
+      <stop offset="85%" stop-color="#38bdf8" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pillBorder" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff2a6d" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.5"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-width="0.7" stroke-opacity="0.45"/>
+    </pattern>
+  </defs>
+
+  <!-- Base Canvas -->
+  <rect width="1200" height="320" rx="18" fill="url(#bgGrad)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#crimsonGlow)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#emeraldGlow)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="17" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Background ECG Heartbeat Wave -->
+  <path d="M 0 215 L 680 215 L 710 215 L 725 185 L 740 245 L 760 120 L 780 265 L 800 165 L 820 225 L 835 215 L 1200 215"
+        fill="none" stroke="url(#pulseLine)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+
+  <!-- Left Emblem: Glowing PiPulse Hardware Shield -->
+  <g transform="translate(75, 58)">
+    <!-- Outer Octagonal Hardware Chip Frame -->
+    <rect x="0" y="0" width="164" height="164" rx="34" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="8" y="8" width="148" height="148" rx="28" fill="#0b1120" stroke="#ff2a6d" stroke-width="1.5" stroke-opacity="0.5"/>
+
+    <!-- Gold GPIO Edge Pins on Chip -->
+    <g fill="#f59e0b" opacity="0.85">
+      <rect x="44" y="-6" width="6" height="8" rx="2"/>
+      <rect x="64" y="-6" width="6" height="8" rx="2"/>
+      <rect x="84" y="-6" width="6" height="8" rx="2"/>
+      <rect x="104" y="-6" width="6" height="8" rx="2"/>
+      <rect x="44" y="162" width="6" height="8" rx="2"/>
+      <rect x="64" y="162" width="6" height="8" rx="2"/>
+      <rect x="84" y="162" width="6" height="8" rx="2"/>
+      <rect x="104" y="162" width="6" height="8" rx="2"/>
+      <rect x="-6" y="44" width="8" height="6" rx="2"/>
+      <rect x="-6" y="64" width="8" height="6" rx="2"/>
+      <rect x="-6" y="84" width="8" height="6" rx="2"/>
+      <rect x="-6" y="104" width="8" height="6" rx="2"/>
+      <rect x="162" y="44" width="8" height="6" rx="2"/>
+      <rect x="162" y="64" width="8" height="6" rx="2"/>
+      <rect x="162" y="84" width="8" height="6" rx="2"/>
+      <rect x="162" y="104" width="8" height="6" rx="2"/>
+    </g>
+
+    <!-- Berry Leaves -->
+    <path d="M 82 28 C 68 14, 48 18, 52 36 C 62 38, 74 36, 82 28 Z" fill="#10b981"/>
+    <path d="M 82 28 C 96 14, 116 18, 112 36 C 102 38, 90 36, 82 28 Z" fill="#059669"/>
+
+    <!-- Crimson Berry Core -->
+    <circle cx="82" cy="88" r="50" fill="url(#berryGrad)"/>
+    <circle cx="82" cy="88" r="50" fill="none" stroke="#fda4af" stroke-width="1.5" stroke-opacity="0.4"/>
+
+    <!-- ECG Pulse Cutout Inside Berry -->
+    <path d="M 38 90 L 58 90 L 66 72 L 75 112 L 86 58 L 96 104 L 104 84 L 112 90 L 126 90"
+          fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="126" cy="90" r="4" fill="#10b981" stroke="#ffffff" stroke-width="1.5"/>
+  </g>
+
+  <!-- Top Version & Platform Pill -->
+  <g transform="translate(275, 48)">
+    <rect x="0" y="0" width="380" height="28" rx="14" fill="#111827" stroke="url(#pillBorder)" stroke-width="1.2"/>
+    <circle cx="16" cy="14" r="4.5" fill="#10b981"/>
+    <text x="30" y="18" fill="#e2e8f0" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="12" font-weight="600" letter-spacing="0.6">
+      NATIVE WIN32 DESKTOP STUDIO  •  v1.0.0 RELEASE
+    </text>
+  </g>
+
+  <!-- Main Title & Subtitle -->
+  <g transform="translate(275, 122)">
+    <text x="0" y="0" fill="#ffffff" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="54" font-weight="800" letter-spacing="-0.8">
+      PiPulse <tspan fill="#ff2a6d">Studio</tspan>
+    </text>
+    <text x="2" y="38" fill="#94a3b8" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="20" font-weight="500">
+      The Ultimate Native Windows Control Center for <tspan fill="#e2e8f0" font-weight="600">Raspberry Pi</tspan> — SSH, 4-Way SFTP, GPIO &amp; Telemetry
+    </text>
+  </g>
+
+  <!-- Feature Pills Bar -->
+  <g transform="translate(275, 192)" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="12.5" font-weight="600">
+    <!-- Pill 1 -->
+    <g transform="translate(0, 0)">
+      <rect width="176" height="34" rx="8" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+      <circle cx="16" cy="17" r="4" fill="#ff2a6d"/>
+      <text x="28" y="21.5" fill="#f1f5f9">Interactive SSH PTY</text>
+    </g>
+    <!-- Pill 2 -->
+    <g transform="translate(186, 0)">
+      <rect width="194" height="34" rx="8" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+      <circle cx="16" cy="17" r="4" fill="#38bdf8"/>
+      <text x="28" y="21.5" fill="#f1f5f9">4-Way Drag &amp; Drop SFTP</text>
+    </g>
+    <!-- Pill 3 -->
+    <g transform="translate(390, 0)">
+      <rect width="192" height="34" rx="8" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+      <circle cx="16" cy="17" r="4" fill="#10b981"/>
+      <text x="28" y="21.5" fill="#f1f5f9">40-Pin GPIO &amp; Telemetry</text>
+    </g>
+    <!-- Pill 4 -->
+    <g transform="translate(592, 0)">
+      <rect width="174" height="34" rx="8" fill="#111827" stroke="#334155" stroke-width="1.2"/>
+      <circle cx="16" cy="17" r="4" fill="#a855f7"/>
+      <text x="28" y="21.5" fill="#f1f5f9">Systemd, Cron &amp; Tunnels</text>
+    </g>
+    <!-- Pill 5 -->
+    <g transform="translate(776, 0)">
+      <rect width="132" height="34" rx="8" fill="#064e3b" fill-opacity="0.45" stroke="#10b981" stroke-width="1.2"/>
+      <circle cx="16" cy="17" r="4" fill="#34d399"/>
+      <text x="28" y="21.5" fill="#a7f3d0">Pi 5 Simulator</text>
+    </g>
+  </g>
+
+  <!-- Bottom Technical Status Strip -->
+  <g transform="translate(75, 268)" font-family="Consolas, 'JetBrains Mono', monospace" font-size="12" fill="#64748b">
+    <text x="0" y="0">
+      <tspan fill="#10b981">●</tspan> TARGETS: Raspberry Pi 5 / Pi 4B / Pi 3B+ / Pi Zero 2W
+    </text>
+    <text x="415" y="0">
+      <tspan fill="#38bdf8">●</tspan> STACK: Win32 Native EXE • Node.js • SSH2 • SFTP • WebSocket PTY
+    </text>
+    <text x="915" y="0">
+      <tspan fill="#ff2a6d">●</tspan> VERIFIED: 28/28 Integration Checks
+    </text>
+  </g>
+</svg>

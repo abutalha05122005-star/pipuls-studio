@@ -1,68 +1,211 @@
-# PiPulse Studio — Raspberry Pi Windows Control Center
+<div align="center">
 
-**PiPulse Studio** is a native Windows desktop application and full-stack control center for managing Raspberry Pi boards over SSH and SFTP. Built with a zero-dependency Node.js backend, modern dark-glass cockpit UI, and a compiled native Win32 launcher (`PiPulseStudio.exe`), it includes a built-in **Raspberry Pi 5 Live Simulator** so you can test every feature even without physical hardware connected.
+![PiPulse Studio Hero Banner](assets/hero-banner.svg)
 
----
+[![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/abutalha05122005-star/pipuls-studio/releases)
+[![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%203B%2B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
+[![Native Executable: PiPulseStudio.exe](https://img.shields.io/badge/Launcher-Native%20Win32%20.EXE-ff2a6d?style=for-the-badge&logo=dotnet&logoColor=white)](#-getting-started--installation)
+[![Engine: Node.js + SSH2 + SFTP](https://img.shields.io/badge/Engine-Node.js%20%2B%20SSH2%20%2B%20WS%20PTY-10b981?style=for-the-badge&logo=node.js&logoColor=white)](#-system-architecture)
+[![Integration Tests: 28/28 Passing](https://img.shields.io/badge/Tests-28%2F28%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
+[![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
-## ✨ Key Features
+**The all-in-one native Windows desktop cockpit for Raspberry Pi boards — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, systemd service manager, SSH port tunnels, and a built-in Raspberry Pi 5 Live Simulator.**
 
-### 1. 🖥️ Interactive SSH Terminal & Quick Command Deck
-- **Full PTY Terminal**: Real-time interactive ANSI/xterm terminal over WebSocket (`ws://`) backed by `ssh2` shell streams (or an interactive Bash simulator).
-- **1-Click Command Deck**: Instant shortcuts for system updates (`apt update && apt upgrade`), network diagnostics (`ip -br addr`), disk/memory health, top processes, kernel logs (`dmesg`), and reboot/shutdown controls.
-- **Command History & Snippets**: Persistent command history with searchable quick-launch macros.
+[⬇️ **Download `PiPulseStudio.exe` (v1.0.0 Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
 
-### 2. 📂 4-Way Drag & Drop SFTP File Manager
-- **Dual-Pane Explorer**: Side-by-side **Local Windows PC** and **Remote Raspberry Pi (SFTP)** file browsers with breadcrumb navigation, file permissions, and size indicators.
-- **4-Way Drag & Drop**:
-  1. Drag files from **Local Pane → Remote Pane** to upload via SFTP.
-  2. Drag files from **Remote Pane → Local Pane** to download directly to your Windows directory.
-  3. Drag files directly from **Windows File Explorer → Remote Pane** to upload external files.
-  4. Drag files from **Windows File Explorer → Local Pane** to copy into your active workspace.
-- **Built-in Remote Code Editor**: View, edit, and save remote config files (`/boot/firmware/config.txt`, `.bashrc`, scripts, systemd units) directly in the studio, plus create folders, rename, chmod, and delete files.
-
-### 3. 📊 Live Hardware Telemetry & 40-Pin GPIO Header Controller
-- **Real-Time Telemetry**: Live gauges and sparklines for CPU Load, SoC Temperature (`vcgencmd measure_temp`), RAM & Swap usage, Disk usage, Network RX/TX throughput, throttling flags, and uptime.
-- **Interactive 40-Pin GPIO Header**: Visual Raspberry Pi 40-pin physical header map (BCM & Physical pin numbering) with 1-click direction toggle (`IN` / `OUT` / `PWM`, `raspi-gpio` / `pinctrl` compatible) and `HIGH`/`LOW` state switching.
-
-### 4. ⚙️ System Studio (Processes, Systemd, SSH Tunnels, Cron & Raspi-Config)
-- **Process Manager**: Live process table with CPU/Memory sorting, search filter, and 1-click `SIGTERM` / `SIGKILL`.
-- **Systemd Service Manager**: Inspect, start, stop, restart, enable, disable, and view `journalctl` logs for system services (`ssh`, `docker`, `nginx`, ` Mosquitto`, custom daemons).
-- **SSH Port Forwarding & Tunnels**: Create and manage Local (`-L`) and Remote (`-R`) SSH tunnels with active port status tracking.
-- **Cron Job Scheduler & Raspi-Config Toggles**: Manage crontab entries visually and toggle hardware interfaces (SSH, I2C, SPI, Serial, VNC, 1-Wire, Camera, Fan speed).
-
-### 5. 🧪 Built-in Raspberry Pi 5 Live Simulator
-- **Instant Demo Mode**: Connect in **Simulator Mode** (`Raspberry Pi 5 Model B Rev 1.0 - 8GB RAM`) with realistic CPU/thermal telemetry, virtual filesystem (`/home/pi`, `/etc`, `/var/log`, `/boot/firmware`), interactive GPIO state machine, systemd services, and simulated shell commands (`neofetch`, `vcgencmd`, `htop`, `pinout`, `pinctrl`, `df`, `free`, `ls`, `cat`, `gpio`).
+</div>
 
 ---
 
-## 🚀 Quick Start (Windows)
+## 🍓 What is PiPulse Studio?
 
-### Option A: Launch Native Windows Executable (`PiPulseStudio.exe`)
-Double-click **`PiPulseStudio.exe`** in the root folder.
-- Automatically locates Node.js, starts the local backend service on an available port (`127.0.0.1:3847+`), and launches the native app window (Edge/Chrome App Mode or Electron) with a Windows system tray icon.
-- Run **`Install-PiPulse-Shortcuts.bat`** to create **Desktop** and **Start Menu** shortcuts with the custom PiPulse icon.
+Managing a headless Raspberry Pi from Windows traditionally forces developers to juggle **4 or 5 disconnected utilities** at once: PuTTY for SSH, WinSCP or FileZilla for SFTP file transfers, terminal cheatsheets for `vcgencmd` and `pinctrl` GPIO commands, and manual `systemctl` / `crontab` commands.
 
-### Option B: Run from Command Line
+**PiPulse Studio** replaces that entire fragmented workflow with a single **dark-glass Windows desktop control center (`PiPulseStudio.exe`)** purpose-built for Raspberry Pi hardware engineering. Even if you don't have a physical Raspberry Pi plugged in yet, PiPulse Studio ships with a **Built-in Raspberry Pi 5 Live Simulator (8GB RAM, BCM2712)** so you can explore every terminal command, SFTP transfer, GPIO pin toggle, and systemd service out of the box.
+
+### Why PiPulse Studio vs. Traditional Tools?
+
+| Capability | Legacy Setup (PuTTY + WinSCP + Cheatsheets) | 🍓 **PiPulse Studio (Single Native App)** |
+| :--- | :--- | :--- |
+| **SSH Terminal & SFTP Explorer** | Separate windows, duplicate logins | **Unified Split-View Mission Workspace** sharing one SSH connection |
+| **File Transfers** | Manual path browsing or SCP CLI commands | **4-Way Drag & Drop** (`Windows Explorer ⇄ Local Pane ⇄ Remote Pi SFTP`) |
+| **Protected Config Editing** | Terminal `sudo nano /boot/firmware/config.txt` | **Built-in Remote Code Editor** with 1-click `sudo tee` elevation & visual `chmod` |
+| **40-Pin GPIO Control** | Looking up pinout diagrams + typing `pinctrl` / `raspi-gpio` | **Interactive 2×20 Physical J8 Header** with live `IN`/`OUT` & `HIGH`/`LOW` toggles |
+| **SoC Telemetry & Undervoltage** | Manually running `vcgencmd get_throttled` & decoding hex | **Live Per-Core CPU, Thermal Sparklines & Bitmask Health Badges (`0x0`)** |
+| **Systemd, Tunnels & Cron** | Memorizing `systemctl`, `journalctl`, and `ssh -L` flags | **Visual System Studio** for Processes, Services, Logs, SSH Tunnels & Cron |
+| **Offline Testing / Demo** | Impossible without a powered Pi on the LAN | **Built-in Raspberry Pi 5 Live Simulator** with virtual filesystem & shell |
+
+---
+
+## 📸 Visual Interface Tour
+
+### 1. Mission Workspace — Split-View SSH Terminal, Macro Deck & 4-Way SFTP Studio
+> Run interactive shell sessions and 1-click hardware macros in the top pane while dragging and dropping files between your Windows PC and Raspberry Pi SFTP in the bottom pane.
+
+![PiPulse Studio Mission Workspace Preview](assets/ui-workspace-preview.svg)
+
+---
+
+### 2. Real-Time Hardware Telemetry & Interactive 40-Pin Physical J8 GPIO Studio
+> Monitor per-core ARM Cortex-A76 load, SoC temperature curves, power supply throttling bitmasks, and toggle physical GPIO pins (`pinctrl` / `raspi-gpio`) with immediate visual feedback.
+
+![PiPulse Studio Telemetry and 40-Pin GPIO Preview](assets/ui-gpio-telemetry-preview.svg)
+
+---
+
+## ⚡ Deep-Dive Feature Breakdown
+
+### 1. 🔌 Connection Manager, LAN Auto-Discovery & Live Pi 5 Simulator
+- **Persistent Profile Vault**: Save multiple Raspberry Pi boards with custom nicknames, host/IP, SSH port, username, password, or SSH Private Key (`~/.ssh/id_ed25519`, `id_rsa`, `.pem`).
+- **1-Click LAN Subnet Discovery**: Automatically scans your active Windows network subnet on TCP port `22` to locate headless Raspberry Pi boards without opening your router admin page.
+- **Built-in Raspberry Pi 5 Live Simulator**: Select **Simulator Mode** to boot an instant in-memory `Raspberry Pi 5 Model B Rev 1.0 (8GB LPDDR4X, Debian 12 Bookworm, Kernel 6.6.31+rpt-rpi-2712)` complete with:
+  - Realistic fluctuating CPU/SoC thermal curves and network RX/TX counters
+  - Virtual filesystem (`/home/pi`, `/boot/firmware/config.txt`, `/etc/systemd/system`, `/var/log`)
+  - Interactive 40-pin GPIO state machine and simulated shell commands (`vcgencmd`, `pinctrl`, `pinout`, `neofetch`, `htop`, `df`, `free`, `ls`, `cat`, `uname`, `systemctl`, `docker`).
+
+### 2. 🖥️ Multi-Tab Interactive SSH Terminal & 17-Macro Quick Command Deck
+- **Full-Duplex WebSocket PTY**: Responsive ANSI terminal (`ws://127.0.0.1:3847/ws/terminal`) supporting multiple concurrent tabs, live resize, terminal text search, and output export.
+- **17 Built-in Hardware & OS Macros + Custom Macro Builder**:
+  - **System & Packages**: `apt update && apt upgrade -y`, OS/Kernel release check, EEPROM bootloader version (`rpi-eeprom-update`)
+  - **Thermal & Power**: `vcgencmd measure_temp`, `vcgencmd get_throttled`, clock frequencies (`vcgencmd measure_clock arm`), voltage rails
+  - **Networking & Storage**: `ip -br addr`, active listening sockets (`ss -tulnp`), Wi-Fi signal quality, disk mounts (`df -hT && lsblk`)
+  - **Peripherals & Containers**: `pinout`, `pinctrl`, `lsusb && lspci`, `dmesg -T | tail -25`, `docker ps`, safe reboot & shutdown.
+
+### 3. 📂 4-Way Bidirectional Drag-and-Drop SFTP File Manager + `sudo` Code Editor
+- **Side-by-Side Dual Explorer**: Browse your **Local Windows PC** (`C:\Users\...`) on the left and your **Remote Raspberry Pi (SFTP)** (`/home/pi/...`) on the right with path breadcrumbs, quick bookmark pills (`/home/pi`, `/boot/firmware`, `/etc`, `/var/log`), and live search filters.
+- **True 4-Way Drag & Drop**:
+  1. **Local Pane ➔ Remote Pane**: Drag local files straight onto the remote Pi pane to upload over SFTP.
+  2. **Remote Pane ➔ Local Pane**: Drag remote Pi files onto your local Windows pane to download them.
+  3. **Windows File Explorer ➔ Remote Pane**: Drag external files from your Windows Desktop/Explorer directly into the remote Pi directory.
+  4. **Windows File Explorer ➔ Local Pane**: Drag external files into your active local project directory.
+- **Built-in Remote Code Editor with `sudo` Elevation**: Open remote scripts, `.bashrc`, Python daemons, or `/boot/firmware/config.txt` in the integrated syntax editor. Toggle **`sudo` Save** to write protected root-owned files seamlessly via `sudo tee`.
+- **Visual `chmod` Matrix**: Click any file's permission badge (e.g., `0755` / `-rwxr-xr-x`) to toggle Owner/Group/Public Read-Write-Execute bits visually or type an octal mode.
+
+### 4. 📊 Real-Time Telemetry, Thermal Throttling Decoder & Interactive 40-Pin Physical GPIO Header
+- **Live Hardware Dashboard**:
+  - Per-core CPU utilization bars & clock frequency (`MHz`)
+  - Live SoC Temperature (`°C`) area sparkline with thermal zone coloring (`Cool < 55°C`, `Warm 55–75°C`, `Hot > 75°C`)
+  - RAM & Swap memory usage gauges, Root `/` & `/boot/firmware` partition bars, and live network RX/TX throughput
+  - **`vcgencmd get_throttled` Bitmask Decoder**: Translates raw hexadecimal status flags into clear health badges (*Under-Voltage Detected*, *Arm Frequency Capped*, *Currently Throttled*, *Soft Temp Limit Active*).
+- **Interactive 40-Pin Physical J8 Header**:
+  - Accurate 2×20 physical header layout displaying Physical Pin (`1–40`), BCM GPIO number (`GPIO2–GPIO27`), power rails (`3.3V`, `5V`, `GND`), and special bus roles (`I2C1 SDA/SCL`, `SPI0 MOSI/MISO/SCLK`, `UART TX/RX`, `PWM`).
+  - Click any GPIO pin to inspect it, switch direction (`IN` / `OUT`), and toggle logic state (`HIGH 3.3V` / `LOW 0V`) using Raspberry Pi 5 `pinctrl` (with automatic fallback to `raspi-gpio` and `/sys/class/gpio` on Pi 4/3/Zero).
+
+### 5. ⚙️ System Studio (Processes, Systemd Services, SSH Tunnels, Cron & `raspi-config`)
+- **Process Task Manager**: Inspect running Linux processes sorted by CPU% or Memory%, filter by process name/PID, and send `SIGTERM` (graceful stop) or `SIGKILL` (force kill) with 1 click.
+- **Systemd Service Manager & Journal Viewer**: View active/inactive daemon units (`ssh`, `docker`, `nginx`, `mosquitto`, `cron`, `bluetooth`, `NetworkManager`), trigger `start` / `stop` / `restart` / `enable` / `disable`, and inspect live `journalctl -u <service>` logs.
+- **SSH Port Forwarding Tunnels**: Create Local (`-L`) and Remote (`-R`) port forwards (e.g., forward `127.0.0.1:8080` on Windows to `localhost:80` or `:1883` on your Pi) and open forwarded web services directly in your browser.
+- **Visual Cron Job Scheduler**: Add, toggle, and delete user crontab entries with preset schedule templates (`@reboot`, `*/5 * * * *`, daily backup).
+- **`raspi-config` Hardware Toggles**: Enable or disable **SSH**, **I2C**, **SPI**, **Serial UART**, **1-Wire**, **Camera**, **VNC**, and **PWM Fan Speed** without navigating ncurses menus.
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Win["💻 Windows 10 / 11 Desktop Host"]
+        EXE["PiPulseStudio.exe\n(Win32 Native Launcher + Tray Icon)"]
+        UI["Dark-Glass Studio UI\n(Workspace • Terminal • SFTP • GPIO • System)"]
+        API["Loopback Control Engine\n(Express REST + WebSocket PTY)\n127.0.0.1:3847"]
+        STORE[("Profile & Macro Vault\ndata/profiles.json")]
+    end
+
+    subgraph Transport["🔒 Encrypted SSH2 Transport"]
+        PTY["SSH2 PTY Shell Stream"]
+        SFTP["SFTP v3 File Subsystem"]
+        EXEC["Telemetry & GPIO Exec Channel"]
+        TUN["TCP Port Forwarding (-L / -R)"]
+    end
+
+    subgraph Target["🍓 Target Hardware or Simulator"]
+        PI["Physical Raspberry Pi 5 / 4 / 3 / Zero 2W\n(vcgencmd • pinctrl • systemctl • crontab)"]
+        SIM["Built-in Raspberry Pi 5 Live Simulator\n(In-Memory 8GB Pi 5 • Virtual FS • 40-Pin State)"]
+    end
+
+    EXE -->|"Spawns & Guards"| API
+    EXE -->|"Hosts Native Window"| UI
+    UI <-->|"REST JSON + WS PTY"| API
+    API <--> STORE
+    API <--> PTY & SFTP & EXEC & TUN
+    PTY & SFTP & EXEC & TUN <-->|"Port 22 LAN / WAN"| PI
+    API <-->|"Zero-Hardware Mode"| SIM
+```
+
+---
+
+## 🚀 Getting Started & Installation
+
+### Option 1: Native Windows Executable (`PiPulseStudio.exe`) — *Recommended*
+1. Download or clone this repository (or grab **`PiPulseStudio.exe`** from the [**Releases Sidebar**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest)).
+2. Double-click **`PiPulseStudio.exe`** in the project root:
+   - Automatically starts the local loopback backend engine (`127.0.0.1:3847`), places the **PiPulse** icon in your Windows System Tray, and opens the frameless native desktop window.
+3. *(Optional)* Double-click **`Install-PiPulse-Shortcuts.bat`** to install **Desktop** and **Windows Start Menu** shortcuts with the custom multi-resolution `assets/pipulse.ico` icon.
+
+### Option 2: Developer CLI / Node.js Workflow
 ```powershell
-# Install dependencies
+# 1. Clone the repository
+git clone https://github.com/abutalha05122005-star/pipuls-studio.git
+cd pipuls-studio
+
+# 2. Install dependencies
 npm install
 
-# Start the server and open the studio
+# 3. Start the backend server (http://127.0.0.1:3847)
 npm run server
+
+# 4. Or launch inside Electron desktop shell
+npm start
 ```
-Then open `http://127.0.0.1:3847` in your browser, or run **`Launch-PiPulse.bat`**.
+
+### Rebuilding `PiPulseStudio.exe` from Source
+PiPulse Studio compiles its native Win32 launcher directly using the built-in Windows .NET Framework C# compiler (`csc.exe`) with zero external toolchains required:
+```powershell
+npm run build:exe
+```
 
 ---
 
-## 🛠️ Building the Native `.exe` & Icon
+## ⌨️ Keyboard Shortcuts
 
-PiPulse Studio compiles a standalone Win32 launcher (`PiPulseStudio.exe`) using the built-in Windows .NET Framework C# compiler (`csc.exe`) with zero external build tools required:
+| Shortcut | Action |
+| :--- | :--- |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Open **Global Command Palette** (jump to any studio, run macros, switch Pi profile) |
+| <kbd>Ctrl</kbd> + <kbd>1</kbd> … <kbd>5</kbd> | Switch between **Mission Workspace**, **SSH Terminal**, **SFTP Studio**, **Telemetry & GPIO**, and **System Studio** |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> | Open a new **Interactive SSH Terminal Tab** |
+| <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save active file in the **Remote Code Editor** (supports `sudo` elevation) |
+| <kbd>Ctrl</kbd> + <kbd>R</kbd> | Refresh active SFTP dual-pane directory listings or telemetry snapshot |
+| <kbd>Esc</kbd> | Close active modal, Command Palette, or Pin Inspector drawer |
+
+---
+
+## 🔌 REST & WebSocket API Reference (`127.0.0.1:3847`)
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/api/status` | `GET` | Connection status, active profile, simulator mode flag, and uptime |
+| `/api/profiles` | `GET / POST / DELETE` | List, create, update, or remove saved Raspberry Pi connection profiles |
+| `/api/connect` / `/api/disconnect` | `POST` | Establish SSH2 + SFTP session (or start Pi 5 Live Simulator) |
+| `/api/discover` | `GET` | Scan local Windows LAN subnet for Raspberry Pi SSH hosts on port `22` |
+| `/api/telemetry` | `GET` | Live CPU per-core load, SoC temperature, RAM/Swap, disk, network & `get_throttled` flags |
+| `/api/gpio` / `/api/gpio/set` | `GET / POST` | Read all 40 physical J8 pins or mutate pin mode (`IN`/`OUT`) & state (`HIGH`/`LOW`) |
+| `/api/sftp/list` / `/api/local/list` | `GET` | List remote Raspberry Pi SFTP directory or local Windows directory |
+| `/api/sftp/transfer` | `POST` | Bidirectional file transfer between Local Windows PC and Remote Pi SFTP |
+| `/api/sftp/read` / `/api/sftp/write` | `GET / POST` | Read or write remote file contents (with optional `sudo: true` elevation) |
+| `/api/sftp/chmod` | `POST` | Modify remote file/folder octal permissions (`0755`, `0644`, etc.) |
+| `/api/system/processes` | `GET / POST` | Live process table and `SIGTERM` / `SIGKILL` process termination |
+| `/api/system/services` | `GET / POST` | Systemd service list, `start`/`stop`/`restart`/`enable`, and `journalctl` logs |
+| `/api/tunnels` | `GET / POST / DELETE` | Create, list, or close Local (`-L`) and Remote (`-R`) SSH port forwarding tunnels |
+| `/api/system/cron` / `/api/system/config` | `GET / POST` | Manage crontab jobs and `raspi-config` hardware interface toggles |
+| `ws://127.0.0.1:3847/ws/terminal` | `WebSocket` | Full-duplex interactive ANSI/xterm PTY shell stream |
+
+---
+
+## 🧪 Verification & Testing
+
+Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **28/28** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
 
 ```powershell
-# Regenerate assets/pipulse.ico and compile PiPulseStudio.exe
-npm run build:exe
-
-# Run automated verification suite (API, SFTP, Terminal WS, GPIO, Native EXE)
 npm test
 ```
 
@@ -71,40 +214,48 @@ npm test
 ## 📁 Project Structure
 
 ```text
-├── PiPulseStudio.exe             # Compiled Native Windows Launcher (System Tray + App Window)
-├── Install-PiPulse-Shortcuts.bat # Creates Desktop & Start Menu shortcuts
-├── Launch-PiPulse.bat            # CLI batch launcher
-├── Launch-PiPulse-Silent.vbs     # Windowless background VBScript launcher
-├── main.js                       # Electron main process entry
-├── preload.js                    # Electron contextBridge preload
+pipuls-studio/
+├── PiPulseStudio.exe                 # Compiled Native Windows Launcher (System Tray + App Window)
+├── Install-PiPulse-Shortcuts.bat     # 1-Click Desktop & Start Menu Shortcut Installer
+├── Launch-PiPulse.bat                # CLI Batch Launcher
+├── Launch-PiPulse-Silent.vbs         # Windowless Background VBScript Launcher
+├── main.js                           # Electron Main Process Entry
+├── preload.js                        # Electron ContextBridge Preload
 ├── assets/
-│   ├── pipulse.ico               # Multi-resolution Windows icon (16px, 32px, 48px, 256px PNG)
-│   └── pipulse.png               # High-res application icon
+│   ├── hero-banner.svg               # README Hero Banner Graphic
+│   ├── ui-workspace-preview.svg      # Mission Workspace Split-Pane Visual Preview
+│   ├── ui-gpio-telemetry-preview.svg # Telemetry & 40-Pin GPIO Studio Visual Preview
+│   ├── pipulse.ico                   # Multi-Resolution Windows Icon (16px, 32px, 48px, 256px)
+│   └── pipulse.png                   # High-Resolution Application Emblem
 ├── src/
 │   ├── backend/
-│   │   ├── server.js             # Express REST API + WebSocket PTY Terminal Server
-│   │   ├── ssh-manager.js        # Real SSH2 + SFTP + Port Tunneling & Pi 5 Live Simulator
-│   │   ├── sftp-transfer.js      # Bidirectional SFTP & local filesystem operations
-│   │   ├── pi-ops.js             # Hardware telemetry, GPIO, Systemd, Cron, & Raspi-Config ops
-│   │   ├── lan-scanner.js        # Automatic LAN Raspberry Pi subnet discovery
-│   │   └── profile-store.js      # Persistent connection profiles & command history store
+│   │   ├── server.js                 # Express REST API + WebSocket PTY Terminal Server
+│   │   ├── ssh-manager.js            # Real SSH2 + SFTP + Port Tunneling & Pi 5 Live Simulator
+│   │   ├── sftp-transfer.js          # Bidirectional SFTP & Local Windows Filesystem Operations
+│   │   ├── pi-ops.js                 # Hardware Telemetry, GPIO, Systemd, Cron & Raspi-Config Ops
+│   │   ├── lan-scanner.js            # Automatic LAN Raspberry Pi Subnet Discovery
+│   │   └── profile-store.js          # Persistent Connection Profiles & Macro Store
 │   ├── frontend/
-│   │   ├── index.html            # Single-page Studio UI layout
-│   │   ├── styles.css            # Dark-glass cockpit theme & responsive grid
-│   │   ├── app.js                # Core application controller & profile connection manager
-│   │   ├── terminal-deck.js      # Interactive PTY terminal + Quick Command Deck
-│   │   ├── file-manager.js       # 4-Way Drag & Drop Dual-Pane SFTP File Manager + Editor
-│   │   ├── hardware-gpio.js      # Live Telemetry Gauges + 40-Pin Interactive GPIO Header
-│   │   └── system-studio.js      # Processes, Systemd Services, SSH Tunnels, Cron & Config
+│   │   ├── index.html                # Single-Page Studio UI Layout
+│   │   ├── styles.css                # Obsidian Dark-Glass Cockpit Theme & Responsive Grid
+│   │   ├── app.js                    # Core Application Controller, Split-View & Command Palette
+│   │   ├── terminal-deck.js          # Multi-Tab Interactive PTY Terminal + 17-Macro Command Deck
+│   │   ├── file-manager.js           # 4-Way Drag & Drop Dual-Pane SFTP File Manager + Sudo Editor
+│   │   ├── hardware-gpio.js          # Live Telemetry Gauges + 40-Pin Interactive GPIO Header
+│   │   └── system-studio.js          # Processes, Systemd Services, SSH Tunnels, Cron & Config
 │   └── native/
-│       ├── PiPulseLauncher.cs    # C# Win32 Native Launcher + Tray Icon + Single-Instance Guard
-│       └── generate-icon.js      # Programmatic ICO & PNG asset generator
-└── tests/
-    └── verify-all.js             # End-to-end integration test suite
+│       ├── PiPulseLauncher.cs        # C# Win32 Native Launcher + System Tray + Single-Instance Guard
+│       └── generate-icon.js          # Programmatic Multi-Res ICO & PNG Asset Generator
+├── tests/
+│   └── verify-all.js                 # 28-Check End-to-End Integration Test Suite
+├── CHANGELOG.md                      # Release History & v1.0.0 Notes
+├── CONTRIBUTING.md                   # Developer Setup & Build Guide
+├── SECURITY.md                       # Loopback & SSH2 Security Architecture
+└── LICENSE                           # MIT License
 ```
 
 ---
 
 ## 📜 License
 
-MIT License
+Released under the **[MIT License](LICENSE)** — Copyright © 2026 Abutalha.
