@@ -8,7 +8,8 @@ const { WebSocketServer, WebSocket } = require('ws');
 const sshManagerMod = require('./ssh-manager');
 const sshManager = sshManagerMod.sshManager || sshManagerMod;
 const profileStore = require('./profile-store');
-const { scanLanForPis } = require('./lan-scanner');
+const lanScannerMod = require('./lan-scanner');
+const scanLanForPis = lanScannerMod.scanLanForPis || lanScannerMod;
 const sftpTransfer = require('./sftp-transfer');
 const piOps = require('./pi-ops');
 
@@ -20,10 +21,13 @@ const upload = multer({
 function resolveSessionId(explicitId) {
   if (explicitId) {
     const found = sshManager.getSession(explicitId);
-    if (found) return found.sessionId || found.id || explicitId;
+    if (found && (found.sessionId === explicitId || found.profileId === explicitId || found.id === explicitId)) {
+      return found.sessionId || found.id || explicitId;
+    }
+    return explicitId;
   }
   const fallback = sshManager.getSession();
-  return fallback ? fallback.sessionId || fallback.id : explicitId || 'demo-pi5';
+  return fallback ? fallback.sessionId || fallback.id : 'demo-pi5';
 }
 
 async function ensureDefaultDemoSession() {
@@ -193,10 +197,28 @@ function createAppAndServer() {
             id: 'demo-pi5',
             name: 'Raspberry Pi 5 (Live Simulator)',
             host: 'raspberrypi.local',
+            tailscaleIp: '100.88.14.12',
+            osType: 'raspberry-pi',
+            connectionVia: 'lan',
             port: 22,
             username: 'pi',
             authType: 'demo',
             defaultRemotePath: '/home/pi'
+          };
+        } else if (profileId === 'demo-kali-ts') {
+          connectConfig = {
+            id: 'demo-kali-ts',
+            name: 'Kali Linux VM (Tailscale Mesh Simulator)',
+            host: '100.104.28.64',
+            magicDns: 'kali-vm.tailnet.ts.net',
+            tailscaleIp: '100.104.28.64',
+            osType: 'kali-linux',
+            connectionVia: 'tailscale',
+            port: 22,
+            username: 'kali',
+            authType: 'demo',
+            defaultRemotePath: '/home/kali',
+            color: '#06b6d4'
           };
         }
       }
@@ -766,6 +788,83 @@ function createAppAndServer() {
       await sshManager.removePortForward(sid, req.params.id);
       const forwards = sshManager.listPortForwards(sid);
       res.json({ ok: true, deleted: req.params.id, forwards, tunnels: forwards });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================================================
+  // TAILSCALE MESH VPN & KALI LINUX NETSEC ENDPOINTS
+  // ==========================================================================
+
+  app.get('/api/tailscale/status', async (req, res) => {
+    try {
+      const sid = resolveSessionId(req.query.sessionId);
+      const status = await piOps.getTailscaleStatus(sid);
+      res.json({ ok: true, ...status, status });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/tailscale/peers', async (req, res) => {
+    try {
+      const discoverFn =
+        (lanScannerMod && typeof lanScannerMod.discoverTailscalePeers === 'function'
+          ? lanScannerMod.discoverTailscalePeers
+          : null) ||
+        (typeof require('./lan-scanner').discoverTailscalePeers === 'function'
+          ? require('./lan-scanner').discoverTailscalePeers
+          : null);
+
+      if (discoverFn) {
+        const result = await discoverFn();
+        return res.json({ ok: true, ...result });
+      }
+      const sid = resolveSessionId(req.query.sessionId);
+      const fallback = await piOps.getTailscaleStatus(sid);
+      res.json({
+        ok: true,
+        installed: fallback.localHost.installed,
+        localNode: fallback.localHost,
+        peers: fallback.peers
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/tailscale/ping', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const sid = resolveSessionId(body.sessionId);
+      const target = body.target || body.ip || body.host || '100.104.28.64';
+      const result = await piOps.pingTailscalePeer(sid, target);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/tailscale/enable-ssh', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const sid = resolveSessionId(body.sessionId);
+      const result = await piOps.enableTailscaleSsh(sid);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/netsec/audit', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const sid = resolveSessionId(body.sessionId);
+      const target = body.target || '127.0.0.1';
+      const mode = body.mode || 'quick';
+      const result = await piOps.runNetSecAudit(sid, { target, mode });
+      res.json({ ok: true, ...result });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
     }

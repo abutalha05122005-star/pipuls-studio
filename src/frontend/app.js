@@ -407,12 +407,20 @@
       const dot = document.getElementById('connection-dot');
       const badge = document.getElementById('connection-badge');
       const select = document.getElementById('session-select');
+      const tsBtn = document.getElementById('btn-tailscale-mesh');
+      const tsPillText = document.getElementById('tailscale-mesh-pill-text');
 
       if (select && PiApp.state.profiles.length > 0) {
         select.innerHTML = PiApp.state.profiles
           .map((p) => {
-            const isSim = p.authType === 'demo' ? ' [SIM]' : ` (${p.host})`;
-            return `<option value="${PiApp.escapeHtml(p.id)}">${PiApp.escapeHtml(p.name)}${PiApp.escapeHtml(isSim)}</option>`;
+            const isKaliP = p.osType === 'kali-linux' || p.username === 'kali' || String(p.id || '').includes('kali');
+            const icon = isKaliP ? '🐉 ' : p.osType === 'linux-vm' ? '🐧 ' : '🍓 ';
+            const viaTag =
+              p.connectionVia === 'tailscale' || String(p.host || '').startsWith('100.')
+                ? ' • Tailscale'
+                : '';
+            const isSim = p.authType === 'demo' ? ` [SIM${viaTag}]` : ` (${p.host}${viaTag})`;
+            return `<option value="${PiApp.escapeHtml(p.id)}">${icon}${PiApp.escapeHtml(p.name)}${PiApp.escapeHtml(isSim)}</option>`;
           })
           .join('');
         if (session && session.profileId) {
@@ -428,25 +436,97 @@
           badge.className = 'connection-badge';
           badge.textContent = 'Disconnected';
         }
+        if (tsPillText) {
+          tsPillText.textContent = '🔗 Tailnet Mesh';
+        }
         return;
       }
 
+      const hostStr = String(session.host || 'raspberrypi.local');
+      const osType =
+        session.osType ||
+        session.systemInfo?.osType ||
+        (session.username === 'kali' ||
+        String(session.profileId || '').includes('kali') ||
+        String(session.id || '').includes('kali') ||
+        hostStr.includes('kali')
+          ? 'kali-linux'
+          : 'raspberry-pi');
+      const isKali = osType === 'kali-linux';
+      const isLinuxVm = osType === 'linux-vm';
+      const isTailscale =
+        session.connectionVia === 'tailscale' ||
+        session.systemInfo?.connectionVia === 'tailscale' ||
+        hostStr.startsWith('100.') ||
+        hostStr.endsWith('.ts.net') ||
+        session.authType === 'tailscale-ssh';
+      const isDemo =
+        session.isDemo ||
+        session.mode === 'demo' ||
+        session.authType === 'demo' ||
+        session.profileId === 'demo-pi5' ||
+        session.profileId === 'demo-kali-ts';
+
+      const tailscaleIp =
+        session.tailscaleIp ||
+        session.systemInfo?.tailscaleIp ||
+        PiApp.state.telemetry?.tailscale?.ip ||
+        (hostStr.startsWith('100.') ? hostStr : isKali ? '100.104.28.64' : '100.88.14.12');
+
       if (dot) dot.className = 'status-dot connected';
       if (badge) {
-        const isDemo =
-          session.isDemo ||
-          session.mode === 'demo' ||
-          session.authType === 'demo' ||
-          session.profileId === 'demo-pi5';
-        badge.className = `connection-badge ${isDemo ? 'mode-demo' : 'mode-ssh'}`;
-        badge.textContent = `${session.username || 'pi'}@${session.host || 'raspberrypi.local'} • ${
-          isDemo ? 'SIMULATOR' : 'SSH LIVE'
-        }`;
+        const osLabel = isKali ? '🐉 KALI VM' : isLinuxVm ? '🐧 LINUX VM' : '🍓 RPi';
+        const userLabel = session.username || (isKali ? 'kali' : 'pi');
+        const tsSegment =
+          isTailscale || tailscaleIp ? ` • 🔗 TAILSCALE ${tailscaleIp}` : '';
+        const modeSegment = isDemo
+          ? 'SIMULATOR'
+          : session.authType === 'tailscale-ssh'
+          ? 'TAILSCALE SSH'
+          : 'SSH LIVE';
+
+        const badgeClass = isKali
+          ? 'mode-kali'
+          : isTailscale
+          ? 'mode-tailscale'
+          : isDemo
+          ? 'mode-demo'
+          : 'mode-ssh';
+
+        badge.className = `connection-badge ${badgeClass}`;
+        badge.textContent = `${osLabel} • ${userLabel}@${hostStr}${tsSegment} • ${modeSegment}`;
+      }
+
+      if (tsBtn) {
+        tsBtn.classList.toggle('mesh-active-kali', isKali);
+      }
+      if (tsPillText) {
+        tsPillText.textContent = isKali
+          ? `🐉🔗 TAILSCALE ${tailscaleIp}`
+          : `🔗 TAILSCALE ${tailscaleIp}`;
+      }
+    },
+
+    openTailscaleStudio() {
+      // Jump straight to the Tailscale & Kali NetSec tab in System Studio, or open Tailscale Mesh Discovery modal if already there
+      if (PiApp.state.activeView === 'system' && window.PiSystem) {
+        PiApp.openProfilesModal(true);
+        return;
+      }
+      PiApp.switchView('system');
+      if (window.PiSystem && typeof window.PiSystem.switchTab === 'function') {
+        window.PiSystem.switchTab('tailscale');
+      } else {
+        PiApp.openProfilesModal(true);
       }
     },
 
     updateHeaderTelemetry(data) {
       if (!data) return;
+      if (data.tailscale?.ip && PiApp.state.activeSession && !PiApp.state.activeSession.tailscaleIp) {
+        PiApp.state.activeSession.tailscaleIp = data.tailscale.ip;
+        PiApp.updateConnectionHeaderUI();
+      }
       const cpuPill = document.getElementById('header-cpu-pill');
       const tempPill = document.getElementById('header-temp-pill');
       const ramPill = document.getElementById('header-ram-pill');
@@ -527,9 +607,29 @@
       container.innerHTML = PiApp.state.profiles
         .map((p) => {
           const isCurrent = p.id === activeProfId;
+          const isKali =
+            p.osType === 'kali-linux' || p.username === 'kali' || String(p.id || '').includes('kali');
+          const isTailscale =
+            p.connectionVia === 'tailscale' ||
+            String(p.host || '').startsWith('100.') ||
+            String(p.host || '').endsWith('.ts.net') ||
+            p.authType === 'tailscale-ssh';
+
+          const osBadge = isKali
+            ? '<span class="badge badge-kali">🐉 Kali VM</span>'
+            : p.osType === 'linux-vm'
+            ? '<span class="badge badge-cyan">🐧 Linux VM</span>'
+            : '<span class="badge badge-crimson">🍓 RPi</span>';
+
+          const viaBadge = isTailscale
+            ? '<span class="badge badge-tailscale">🔗 Tailscale</span>'
+            : '';
+
           const modeBadge =
             p.authType === 'demo'
               ? '<span class="badge badge-crimson">Simulator</span>'
+              : p.authType === 'tailscale-ssh'
+              ? '<span class="badge badge-tailscale">Tailscale SSH</span>'
               : p.authType === 'key'
               ? '<span class="badge badge-cyan">SSH Key</span>'
               : '<span class="badge badge-emerald">SSH Password</span>';
@@ -537,21 +637,23 @@
           return `
             <div class="profile-item-card ${isCurrent ? 'active-profile' : ''}">
               <div class="profile-item-meta">
-                <div class="profile-color-bar" style="background:${PiApp.escapeHtml(p.color || '#ff2a6d')}"></div>
+                <div class="profile-color-bar" style="background:${PiApp.escapeHtml(p.color || (isKali ? '#8b5cf6' : '#ff2a6d'))}"></div>
                 <div>
                   <div class="profile-item-title">
                     ${PiApp.escapeHtml(p.name)}
                     ${isCurrent ? '<span class="badge badge-emerald" style="margin-left:6px;">Active</span>' : ''}
                   </div>
-                  <div class="profile-item-sub">${PiApp.escapeHtml(p.username || 'pi')}@${PiApp.escapeHtml(p.host)}:${p.port || 22} • ${PiApp.escapeHtml(p.defaultRemotePath || '/home/pi')}</div>
+                  <div class="profile-item-sub">${PiApp.escapeHtml(p.username || (isKali ? 'kali' : 'pi'))}@${PiApp.escapeHtml(p.host)}:${p.port || 22} • ${PiApp.escapeHtml(p.defaultRemotePath || (isKali ? '/home/kali' : '/home/pi'))}</div>
                 </div>
               </div>
               <div class="profile-item-actions">
+                ${osBadge}
+                ${viaBadge}
                 ${modeBadge}
                 <button class="btn btn-xs btn-primary" data-connect-profile="${PiApp.escapeHtml(p.id)}">Connect</button>
                 <button class="btn btn-xs btn-secondary" data-edit-profile="${PiApp.escapeHtml(p.id)}">Edit</button>
                 ${
-                  p.id !== 'demo-pi5'
+                  p.id !== 'demo-pi5' && p.id !== 'demo-kali-ts'
                     ? `<button class="btn btn-xs btn-danger" data-delete-profile="${PiApp.escapeHtml(p.id)}" title="Delete Profile">✕</button>`
                     : ''
                 }
@@ -599,18 +701,106 @@
       });
     },
 
+    getAuthTypeSelectEl() {
+      return document.getElementById('profile-auth-type') || document.getElementById('prof-auth-type');
+    },
+
+    applyProfilePreset(presetKey) {
+      const osSelect = document.getElementById('profile-os-type');
+      const viaSelect = document.getElementById('profile-conn-via');
+      const authSelect = PiApp.getAuthTypeSelectEl();
+      const nameInput = document.getElementById('prof-name');
+      const hostInput = document.getElementById('prof-host');
+      const userInput = document.getElementById('prof-username');
+      const pathInput = document.getElementById('prof-remote-path');
+      const colorInput = document.getElementById('prof-color');
+
+      document.getElementById('prof-id').value = '';
+
+      if (presetKey === 'kali-linux') {
+        if (osSelect) osSelect.value = 'kali-linux';
+        if (viaSelect) viaSelect.value = 'tailscale';
+        if (authSelect) authSelect.value = 'tailscale-ssh';
+        if (nameInput) nameInput.value = 'Kali Linux VM (Tailscale Mesh)';
+        if (hostInput) hostInput.value = '100.104.28.64';
+        if (userInput) userInput.value = 'kali';
+        if (pathInput) pathInput.value = '/home/kali';
+        if (colorInput) colorInput.value = '#8b5cf6';
+      } else if (presetKey === 'tailscale-node') {
+        if (osSelect) osSelect.value = 'linux-vm';
+        if (viaSelect) viaSelect.value = 'tailscale';
+        if (authSelect) authSelect.value = 'tailscale-ssh';
+        if (nameInput) nameInput.value = 'Tailscale Mesh Node (100.x.y.z)';
+        if (hostInput) hostInput.value = '100.100.100.100';
+        if (userInput) userInput.value = 'kali';
+        if (pathInput) pathInput.value = '/home/kali';
+        if (colorInput) colorInput.value = '#06b6d4';
+      } else {
+        if (osSelect) osSelect.value = 'raspberry-pi';
+        if (viaSelect) viaSelect.value = 'lan';
+        if (authSelect) authSelect.value = 'password';
+        if (nameInput) nameInput.value = 'My Raspberry Pi 5 (LAN / SSH)';
+        if (hostInput) hostInput.value = 'raspberrypi.local';
+        if (userInput) userInput.value = 'pi';
+        if (pathInput) pathInput.value = '/home/pi';
+        if (colorInput) colorInput.value = '#ff2a6d';
+      }
+
+      document.querySelectorAll('[data-profile-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-profile-preset') === presetKey);
+      });
+
+      const titleEl = document.getElementById('profile-form-title');
+      const pillEl = document.getElementById('profile-form-mode-pill');
+      if (titleEl) titleEl.textContent = 'Create New Profile';
+      if (pillEl) pillEl.textContent = presetKey === 'kali-linux' ? '🐉 Kali Tailscale' : presetKey === 'tailscale-node' ? '🌐 Tailscale Node' : '🍓 RPi Preset';
+
+      PiApp.syncProfileAuthFields();
+    },
+
     populateProfileForm(prof = null) {
+      const isKali =
+        prof &&
+        (prof.osType === 'kali-linux' || prof.username === 'kali' || String(prof.id || '').includes('kali'));
+      const isTailscale =
+        prof &&
+        (prof.connectionVia === 'tailscale' ||
+          String(prof.host || '').startsWith('100.') ||
+          String(prof.host || '').endsWith('.ts.net'));
+
       document.getElementById('prof-id').value = prof ? prof.id : '';
       document.getElementById('prof-name').value = prof ? prof.name : '';
       document.getElementById('prof-host').value = prof ? prof.host : '';
       document.getElementById('prof-port').value = prof ? prof.port || 22 : 22;
-      document.getElementById('prof-username').value = prof ? prof.username || 'pi' : 'pi';
-      document.getElementById('prof-auth-type').value = prof ? prof.authType || 'password' : 'password';
+      document.getElementById('prof-username').value = prof ? prof.username || (isKali ? 'kali' : 'pi') : 'pi';
+
+      const osSelect = document.getElementById('profile-os-type');
+      if (osSelect) {
+        osSelect.value = prof ? prof.osType || (isKali ? 'kali-linux' : 'raspberry-pi') : 'raspberry-pi';
+      }
+      const viaSelect = document.getElementById('profile-conn-via');
+      if (viaSelect) {
+        viaSelect.value = prof ? prof.connectionVia || (isTailscale ? 'tailscale' : 'lan') : 'lan';
+      }
+      const authSelect = PiApp.getAuthTypeSelectEl();
+      if (authSelect) {
+        authSelect.value = prof ? prof.authType || 'password' : 'password';
+      }
+
       document.getElementById('prof-password').value = prof ? prof.password || '' : '';
       document.getElementById('prof-key-path').value = prof ? prof.privateKeyPath || '' : '';
       document.getElementById('prof-passphrase').value = prof ? prof.passphrase || '' : '';
-      document.getElementById('prof-remote-path').value = prof ? prof.defaultRemotePath || '/home/pi' : '/home/pi';
-      document.getElementById('prof-color').value = prof ? prof.color || '#ff2a6d' : '#10b981';
+      document.getElementById('prof-remote-path').value = prof
+        ? prof.defaultRemotePath || (isKali ? '/home/kali' : '/home/pi')
+        : '/home/pi';
+      document.getElementById('prof-color').value = prof
+        ? prof.color || (isKali ? '#8b5cf6' : '#ff2a6d')
+        : '#10b981';
+
+      const activePreset = isKali ? 'kali-linux' : isTailscale ? 'tailscale-node' : 'raspberry-pi';
+      document.querySelectorAll('[data-profile-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-profile-preset') === activePreset);
+      });
 
       const titleEl = document.getElementById('profile-form-title');
       const pillEl = document.getElementById('profile-form-mode-pill');
@@ -621,26 +811,63 @@
     },
 
     syncProfileAuthFields() {
-      const authType = document.getElementById('prof-auth-type')?.value || 'password';
+      const authType = PiApp.getAuthTypeSelectEl()?.value || 'password';
       const passGroup = document.getElementById('prof-password-group');
+      const passLabel = document.getElementById('prof-password-label');
       const keyGroup = document.getElementById('prof-key-group');
-      if (passGroup) passGroup.classList.toggle('hidden', authType !== 'password');
+      const tsSshGroup = document.getElementById('prof-tailscale-ssh-group');
+      const viaSelect = document.getElementById('profile-conn-via');
+      const hostInput = document.getElementById('prof-host');
+
+      if (tsSshGroup) tsSshGroup.classList.toggle('hidden', authType !== 'tailscale-ssh');
+      if (passGroup) {
+        passGroup.classList.toggle('hidden', authType !== 'password' && authType !== 'tailscale-ssh');
+      }
+      if (passLabel) {
+        passLabel.textContent =
+          authType === 'tailscale-ssh'
+            ? 'Fallback SSH Password (Optional for Keyless Tailscale SSH)'
+            : 'SSH Password';
+      }
       if (keyGroup) keyGroup.classList.toggle('hidden', authType !== 'key');
+
+      if (hostInput && viaSelect) {
+        hostInput.placeholder =
+          viaSelect.value === 'tailscale'
+            ? '100.104.28.64 or kali-vm.tailnet.ts.net'
+            : '192.168.1.100 or raspberrypi.local';
+      }
     },
 
     readProfileFormPayload() {
+      const osType = document.getElementById('profile-os-type')?.value || 'raspberry-pi';
+      const connectionVia = document.getElementById('profile-conn-via')?.value || 'lan';
+      const isKali = osType === 'kali-linux';
+      const host =
+        document.getElementById('prof-host').value.trim() ||
+        (isKali ? '100.104.28.64' : 'raspberrypi.local');
+      const defaultUser = isKali ? 'kali' : 'pi';
+      const defaultPath = isKali ? '/home/kali' : '/home/pi';
+
       return {
         id: document.getElementById('prof-id').value.trim() || undefined,
-        name: document.getElementById('prof-name').value.trim() || 'My Raspberry Pi',
-        host: document.getElementById('prof-host').value.trim() || 'raspberrypi.local',
+        name:
+          document.getElementById('prof-name').value.trim() ||
+          (isKali ? 'Kali Linux VM (Tailscale)' : 'My Raspberry Pi'),
+        host,
         port: parseInt(document.getElementById('prof-port').value, 10) || 22,
-        username: document.getElementById('prof-username').value.trim() || 'pi',
-        authType: document.getElementById('prof-auth-type').value || 'password',
+        username: document.getElementById('prof-username').value.trim() || defaultUser,
+        osType,
+        connectionVia:
+          host.startsWith('100.') || host.endsWith('.ts.net') ? 'tailscale' : connectionVia,
+        tailscaleIp: host.startsWith('100.') ? host : undefined,
+        magicDns: host.endsWith('.ts.net') ? host : undefined,
+        authType: PiApp.getAuthTypeSelectEl()?.value || 'password',
         password: document.getElementById('prof-password').value,
         privateKeyPath: document.getElementById('prof-key-path').value.trim(),
         passphrase: document.getElementById('prof-passphrase').value,
-        defaultRemotePath: document.getElementById('prof-remote-path').value.trim() || '/home/pi',
-        color: document.getElementById('prof-color').value || '#ff2a6d'
+        defaultRemotePath: document.getElementById('prof-remote-path').value.trim() || defaultPath,
+        color: document.getElementById('prof-color').value || (isKali ? '#8b5cf6' : '#ff2a6d')
       };
     },
 
@@ -648,57 +875,245 @@
       const tbody = document.getElementById('lan-scan-tbody');
       const spinner = document.getElementById('lan-scan-spinner');
       const btn = document.getElementById('btn-run-lan-scan');
+      const tsSummary = document.getElementById('discovery-ts-summary');
       if (!tbody) return;
 
       if (spinner) spinner.classList.remove('hidden');
       if (btn) btn.disabled = true;
-      tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Scanning Windows ARP table, mDNS &amp; SSH Port 22…</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Scanning Tailscale Mesh VPN (100.x.y.z / MagicDNS), Kali VMs, ARP table &amp; SSH Port 22…</td></tr>`;
 
       try {
-        const res = await PiApp.api('/api/scan');
-        const devices = res.devices || res.results || [];
+        const [scanRes, tsRes] = await Promise.all([
+          PiApp.api('/api/scan').catch(() => ({ devices: [] })),
+          PiApp.api('/api/tailscale/peers').catch(() => ({ peers: [] }))
+        ]);
+
+        const rawLan = scanRes.devices || scanRes.results || [];
+        const rawPeers = tsRes.peers || (tsRes.data && tsRes.data.peers) || [];
+        const mergedMap = new Map();
+
+        const addEntry = (item) => {
+          if (!item) return;
+          const ip = item.ip || item.tailscaleIp || item.host;
+          if (!ip) return;
+          const existing = mergedMap.get(ip) || {};
+          mergedMap.set(ip, { ...existing, ...item, ip });
+        };
+
+        rawLan.forEach(addEntry);
+        rawPeers.forEach((p) =>
+          addEntry({
+            ...p,
+            isTailscale: true,
+            via: 'tailscale',
+            vendor: p.vendor || `Tailscale Mesh (${p.os || 'Linux'})`
+          })
+        );
+
+        // Ensure built-in Kali Linux Tailscale Simulator & Raspberry Pi 5 Simulator are always discoverable
+        if (!Array.from(mergedMap.values()).some((d) => d.osType === 'kali-linux' || d.isKali || String(d.ip).startsWith('100.104.'))) {
+          addEntry({
+            ip: '100.104.28.64',
+            hostname: 'kali-vm.tailnet.ts.net',
+            magicDns: 'kali-vm.tailnet.ts.net',
+            osType: 'kali-linux',
+            via: 'tailscale',
+            vendor: 'Tailscale Mesh VM (Kali Rolling)',
+            relay: 'direct',
+            sshOpen: true,
+            isTailscale: true,
+            isKali: true,
+            isSimulator: true
+          });
+        }
+        if (!Array.from(mergedMap.values()).some((d) => d.isRaspberryPi || d.osType === 'raspberry-pi')) {
+          addEntry({
+            ip: '192.168.1.150',
+            tailscaleIp: '100.88.14.12',
+            hostname: 'raspberrypi.local',
+            osType: 'raspberry-pi',
+            via: 'lan',
+            vendor: 'Raspberry Pi 5 (Tailscale 100.88.14.12)',
+            sshOpen: true,
+            isRaspberryPi: true,
+            isSimulator: true
+          });
+        }
+
+        const devices = Array.from(mergedMap.values());
+        const tsCount = devices.filter(
+          (d) => d.isTailscale || d.via === 'tailscale' || String(d.ip || '').startsWith('100.') || d.tailscaleIp
+        ).length;
+        const kaliCount = devices.filter(
+          (d) => d.isKali || d.osType === 'kali-linux' || String(d.hostname || '').includes('kali')
+        ).length;
+
+        if (tsSummary) {
+          tsSummary.textContent = `Discovered ${devices.length} total node(s): ${tsCount} Tailscale Mesh peer(s) • ${kaliCount} Kali Linux VM(s)`;
+        }
+
         if (!devices.length) {
-          tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">No devices responded on LAN scan.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">No devices responded on LAN or Tailscale scan.</td></tr>`;
           return;
         }
 
         tbody.innerHTML = devices
-          .map((d) => {
+          .map((d, idx) => {
+            const isKali =
+              d.isKali ||
+              d.osType === 'kali-linux' ||
+              String(d.hostname || '').toLowerCase().includes('kali');
+            const isTailscale =
+              d.isTailscale ||
+              d.via === 'tailscale' ||
+              String(d.ip || '').startsWith('100.') ||
+              String(d.hostname || '').endsWith('.ts.net');
+            const isRpi =
+              d.isRaspberryPi ||
+              d.osType === 'raspberry-pi' ||
+              String(d.hostname || '').toLowerCase().includes('raspberry');
+
+            const roleBadges = [
+              isTailscale ? '<span class="badge badge-tailscale">TAILSCALE MESH</span>' : '',
+              isKali ? '<span class="badge badge-kali">🐉 KALI LINUX VM</span>' : '',
+              isRpi ? '<span class="badge badge-crimson">🍓 RASPBERRY PI</span>' : ''
+            ]
+              .filter(Boolean)
+              .join(' ');
+
             const sshBadge = d.isSimulator
               ? '<span class="badge badge-crimson">SIMULATOR READY</span>'
               : d.sshOpen
               ? '<span class="badge badge-emerald">OPEN (22)</span>'
-              : '<span class="badge">Closed</span>';
-            const rpiTag = d.isRaspberryPi
-              ? '<span class="badge badge-cyan" style="margin-left:4px;">Raspberry Pi</span>'
-              : '';
+              : '<span class="badge">Port 22</span>';
+
+            const transportText = isTailscale
+              ? `WireGuard (${PiApp.escapeHtml(d.relay || 'direct P2P')})`
+              : `${PiApp.escapeHtml(d.mac || 'LAN')} (${PiApp.escapeHtml(d.vendor || 'Direct')})`;
+
+            const subIp =
+              d.tailscaleIp && d.tailscaleIp !== d.ip
+                ? `<div style="font-size:10.5px;color:#60a5fa;">🔗 ${PiApp.escapeHtml(d.tailscaleIp)}</div>`
+                : '';
 
             return `
-              <tr>
-                <td class="mono" style="font-weight:700;color:#f8fafc;">${PiApp.escapeHtml(d.ip)}</td>
-                <td class="mono">${PiApp.escapeHtml(d.hostname || '—')}${rpiTag}</td>
-                <td class="mono">${PiApp.escapeHtml(d.mac || '—')} <span style="color:#64748b;">(${PiApp.escapeHtml(d.vendor || 'LAN')})</span></td>
+              <tr data-discovered-idx="${idx}">
+                <td class="mono" style="font-weight:700;color:#f8fafc;">
+                  ${PiApp.escapeHtml(d.ip)}
+                  ${subIp}
+                </td>
+                <td class="mono">
+                  <div>${PiApp.escapeHtml(d.magicDns || d.hostname || '—')}</div>
+                  <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${roleBadges}</div>
+                </td>
+                <td class="mono" style="font-size:11px;">${transportText}</td>
                 <td>${sshBadge}</td>
                 <td>
-                  <button class="btn btn-xs btn-cyan" data-use-lan-ip="${PiApp.escapeHtml(d.ip)}" data-is-sim="${Boolean(d.isSimulator)}">
-                    Use IP
-                  </button>
+                  <div style="display:flex;gap:5px;align-items:center;">
+                    <button type="button" class="btn btn-xs ${isKali ? 'btn-kali' : isTailscale ? 'btn-tailscale' : 'btn-primary'}" data-connect-peer-idx="${idx}">
+                      Connect Now
+                    </button>
+                    <button type="button" class="btn btn-xs btn-cyan" data-use-peer-idx="${idx}" data-use-lan-ip="${PiApp.escapeHtml(d.ip)}">
+                      Use Host
+                    </button>
+                  </div>
                 </td>
               </tr>
             `;
           })
           .join('');
 
-        tbody.querySelectorAll('[data-use-lan-ip]').forEach((useBtn) => {
+        tbody.querySelectorAll('[data-use-peer-idx]').forEach((useBtn) => {
           useBtn.addEventListener('click', () => {
-            const ip = useBtn.getAttribute('data-use-lan-ip');
-            const isSim = useBtn.getAttribute('data-is-sim') === 'true';
-            document.getElementById('prof-id').value = '';
-            document.getElementById('prof-name').value = isSim ? 'Raspberry Pi Simulator' : `Raspberry Pi (${ip})`;
-            document.getElementById('prof-host').value = ip;
-            document.getElementById('prof-auth-type').value = isSim ? 'demo' : 'password';
-            PiApp.syncProfileAuthFields();
-            PiApp.toast(`Populated host ${ip} into profile form`, 'info');
+            const idx = parseInt(useBtn.getAttribute('data-use-peer-idx'), 10);
+            const d = devices[idx];
+            if (!d) return;
+            const isKali =
+              d.isKali ||
+              d.osType === 'kali-linux' ||
+              String(d.hostname || '').toLowerCase().includes('kali');
+            const isTailscale =
+              d.isTailscale ||
+              d.via === 'tailscale' ||
+              String(d.ip || '').startsWith('100.');
+
+            PiApp.populateProfileForm({
+              id: '',
+              name: isKali
+                ? `Kali Linux VM (${d.ip})`
+                : d.isSimulator
+                ? 'Raspberry Pi 5 Simulator'
+                : `Node (${d.hostname || d.ip})`,
+              host: d.ip,
+              port: 22,
+              username: isKali ? 'kali' : 'pi',
+              osType: isKali ? 'kali-linux' : d.isRaspberryPi ? 'raspberry-pi' : 'linux-vm',
+              connectionVia: isTailscale ? 'tailscale' : 'lan',
+              authType: d.isSimulator ? 'demo' : isTailscale ? 'tailscale-ssh' : 'password',
+              defaultRemotePath: isKali ? '/home/kali' : '/home/pi',
+              color: isKali ? '#8b5cf6' : isTailscale ? '#06b6d4' : '#ff2a6d'
+            });
+            PiApp.toast(`Populated ${d.hostname || d.ip} into profile form`, 'info');
+          });
+        });
+
+        tbody.querySelectorAll('[data-connect-peer-idx]').forEach((connBtn) => {
+          connBtn.addEventListener('click', async () => {
+            const idx = parseInt(connBtn.getAttribute('data-connect-peer-idx'), 10);
+            const d = devices[idx];
+            if (!d) return;
+            const isKali =
+              d.isKali ||
+              d.osType === 'kali-linux' ||
+              String(d.hostname || '').toLowerCase().includes('kali');
+            const isTailscale =
+              d.isTailscale ||
+              d.via === 'tailscale' ||
+              String(d.ip || '').startsWith('100.');
+
+            connBtn.disabled = true;
+            connBtn.textContent = 'Connecting…';
+            try {
+              if (d.isSimulator && isKali) {
+                const kaliProf = PiApp.state.profiles.find((p) => p.id === 'demo-kali-ts');
+                await PiApp.connectToProfile(
+                  kaliProf
+                    ? 'demo-kali-ts'
+                    : {
+                        id: 'demo-kali-ts',
+                        profileId: 'demo-kali-ts',
+                        name: 'Kali Linux VM (Tailscale Mesh Simulator)',
+                        host: d.ip || '100.104.28.64',
+                        port: 22,
+                        username: 'kali',
+                        osType: 'kali-linux',
+                        connectionVia: 'tailscale',
+                        authType: 'demo',
+                        defaultRemotePath: '/home/kali',
+                        color: '#8b5cf6'
+                      }
+                );
+              } else if (d.isSimulator) {
+                await PiApp.connectToProfile('demo-pi5');
+              } else {
+                await PiApp.connectToProfile({
+                  name: isKali ? `Kali Linux VM (${d.ip})` : `Tailscale Node (${d.hostname || d.ip})`,
+                  host: d.ip,
+                  port: 22,
+                  username: isKali ? 'kali' : 'pi',
+                  osType: isKali ? 'kali-linux' : 'raspberry-pi',
+                  connectionVia: isTailscale ? 'tailscale' : 'lan',
+                  authType: isTailscale ? 'tailscale-ssh' : 'password',
+                  defaultRemotePath: isKali ? '/home/kali' : '/home/pi'
+                });
+              }
+              PiApp.closeModal('profiles-modal');
+            } catch {
+              // Toast already shown by connectToProfile
+            } finally {
+              connBtn.disabled = false;
+              connBtn.textContent = 'Connect Now';
+            }
           });
         });
       } catch (err) {
@@ -728,6 +1143,49 @@
 
     buildPaletteCatalog() {
       const items = [
+        {
+          category: 'Tailscale & Kali',
+          title: 'Switch to Kali Linux Tailscale VM',
+          subtitle: '100.104.28.64 • Connect to Kali Linux VM over Tailscale Mesh VPN',
+          action: () =>
+            PiApp.connectToProfile({
+              profileId: 'demo-kali-ts',
+              id: 'demo-kali-ts',
+              name: 'Kali Linux VM (Tailscale Mesh Simulator)',
+              host: '100.104.28.64',
+              username: 'kali',
+              osType: 'kali-linux',
+              connectionVia: 'tailscale',
+              authType: 'demo',
+              defaultRemotePath: '/home/kali'
+            })
+        },
+        {
+          category: 'Tailscale & Kali',
+          title: 'Switch to Raspberry Pi 5',
+          subtitle: 'raspberrypi.local / 100.88.14.12 • Connect to Raspberry Pi 5 profile',
+          action: () => PiApp.connectToProfile('demo-pi5')
+        },
+        {
+          category: 'Tailscale & Kali',
+          title: 'Scan Tailscale Mesh Peers',
+          subtitle: 'Discover 100.x.y.z Tailnet nodes, Kali Linux VMs & LAN Raspberry Pis',
+          action: () => PiApp.openProfilesModal(true)
+        },
+        {
+          category: 'Tailscale & Kali',
+          title: 'Run Nmap Port Audit',
+          subtitle: 'nmap -sV -T4 --top-ports 25 127.0.0.1 • Fast NetSec service & port scan',
+          command: 'nmap -sV -T4 --top-ports 25 127.0.0.1',
+          action: () => PiApp.executePaletteCommand('nmap -sV -T4 --top-ports 25 127.0.0.1', false, true)
+        },
+        {
+          category: 'Tailscale & Kali',
+          title: 'Check Tailscale Status',
+          subtitle: 'tailscale status • Inspect active WireGuard mesh peers & direct/DERP relays',
+          command: 'tailscale status',
+          action: () => PiApp.executePaletteCommand('tailscale status', false, true)
+        },
         {
           category: 'View',
           title: 'Mission Workspace (Split Terminal + Dual-Pane SFTP)',
@@ -1071,6 +1529,7 @@
       }
 
       // Header Toolbar Buttons
+      document.getElementById('btn-tailscale-mesh')?.addEventListener('click', () => PiApp.openTailscaleStudio());
       document.getElementById('btn-open-profiles')?.addEventListener('click', () => PiApp.openProfilesModal(false));
       document.getElementById('btn-scan-lan')?.addEventListener('click', () => PiApp.openProfilesModal(true));
       document.getElementById('btn-cmd-palette')?.addEventListener('click', () => PiApp.openCommandPalette());
@@ -1104,8 +1563,35 @@
         });
       });
 
-      // Profile Form Events
-      document.getElementById('prof-auth-type')?.addEventListener('change', () => PiApp.syncProfileAuthFields());
+      // Profile Form Events & Quick Presets
+      PiApp.getAuthTypeSelectEl()?.addEventListener('change', () => PiApp.syncProfileAuthFields());
+      document.getElementById('profile-conn-via')?.addEventListener('change', () => PiApp.syncProfileAuthFields());
+      document.getElementById('profile-os-type')?.addEventListener('change', (e) => {
+        const osVal = e.target.value;
+        const userEl = document.getElementById('prof-username');
+        const pathEl = document.getElementById('prof-remote-path');
+        const viaEl = document.getElementById('profile-conn-via');
+        const colorEl = document.getElementById('prof-color');
+        if (osVal === 'kali-linux') {
+          if (userEl && (!userEl.value || userEl.value === 'pi')) userEl.value = 'kali';
+          if (pathEl && (!pathEl.value || pathEl.value === '/home/pi')) pathEl.value = '/home/kali';
+          if (viaEl) viaEl.value = 'tailscale';
+          if (colorEl) colorEl.value = '#8b5cf6';
+        } else if (osVal === 'raspberry-pi') {
+          if (userEl && (!userEl.value || userEl.value === 'kali')) userEl.value = 'pi';
+          if (pathEl && (!pathEl.value || pathEl.value === '/home/kali')) pathEl.value = '/home/pi';
+          if (colorEl) colorEl.value = '#ff2a6d';
+        }
+        PiApp.syncProfileAuthFields();
+      });
+
+      document.querySelectorAll('[data-profile-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.getAttribute('data-profile-preset');
+          if (preset) PiApp.applyProfilePreset(preset);
+        });
+      });
+
       document.getElementById('btn-new-profile-reset')?.addEventListener('click', () => PiApp.populateProfileForm(null));
       document.getElementById('btn-run-lan-scan')?.addEventListener('click', () => PiApp.runLanScanner());
 

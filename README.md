@@ -3,15 +3,16 @@
 ![PiPulse Studio Hero Banner](assets/hero-banner.svg)
 
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/abutalha05122005-star/pipuls-studio/releases)
-[![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%203B%2B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
+[![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
+[![Tailscale Mesh & Kali Linux VM](https://img.shields.io/badge/Tailscale%20Mesh-Kali%20Linux%20VM%20%26%20100.x.y.z-06b6d4?style=for-the-badge&logo=tailscale&logoColor=white)](#6--tailscale-mesh-vpn--kali-linux-vm-netsec-studio-new-in-v110)
 [![Native Executable: PiPulseStudio.exe](https://img.shields.io/badge/Launcher-Native%20Win32%20.EXE-ff2a6d?style=for-the-badge&logo=dotnet&logoColor=white)](#-getting-started--installation)
 [![Engine: Node.js + SSH2 + SFTP](https://img.shields.io/badge/Engine-Node.js%20%2B%20SSH2%20%2B%20WS%20PTY-10b981?style=for-the-badge&logo=node.js&logoColor=white)](#-system-architecture)
-[![Integration Tests: 28/28 Passing](https://img.shields.io/badge/Tests-28%2F28%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
+[![Integration Tests: 34/34 Passing](https://img.shields.io/badge/Tests-34%2F34%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
-**The all-in-one native Windows desktop cockpit for Raspberry Pi boards — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, systemd service manager, SSH port tunnels, and a built-in Raspberry Pi 5 Live Simulator.**
+**The all-in-one native Windows desktop cockpit for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
 
-[⬇️ **Download `PiPulseStudio.exe` (v1.0.0 Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
+[⬇️ **Download `PiPulseStudio.exe` (v1.1.0 Release)**](https://github.com/abutalha05122005-star/pipuls-studio/releases/latest) · [📸 **Visual Interface Tour**](#-visual-interface-tour) · [⚡ **Deep-Dive Features**](#-deep-dive-feature-breakdown) · [🏗️ **Architecture**](#-system-architecture) · [🚀 **Quick Start**](#-getting-started--installation)
 
 </div>
 
@@ -33,7 +34,8 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
 | **40-Pin GPIO Control** | Looking up pinout diagrams + typing `pinctrl` / `raspi-gpio` | **Interactive 2×20 Physical J8 Header** with live `IN`/`OUT` & `HIGH`/`LOW` toggles |
 | **SoC Telemetry & Undervoltage** | Manually running `vcgencmd get_throttled` & decoding hex | **Live Per-Core CPU, Thermal Sparklines & Bitmask Health Badges (`0x0`)** |
 | **Systemd, Tunnels & Cron** | Memorizing `systemctl`, `journalctl`, and `ssh -L` flags | **Visual System Studio** for Processes, Services, Logs, SSH Tunnels & Cron |
-| **Offline Testing / Demo** | Impossible without a powered Pi on the LAN | **Built-in Raspberry Pi 5 Live Simulator** with virtual filesystem & shell |
+| **Tailscale Mesh & Kali Linux VMs** | Manual `tailscale status` CLI, separate Kali VM windows & Nmap terminals | **Built-in Tailnet Peer Topology, 1-Click WireGuard Ping/SSH & Kali NetSec Port Recon** |
+| **Offline Testing / Demo** | Impossible without a powered Pi on the LAN | **Dual Built-in Live Simulators** (Raspberry Pi 5 + Kali Linux Tailscale Mesh VM) |
 
 ---
 
@@ -98,6 +100,18 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
 - **Visual Cron Job Scheduler**: Add, toggle, and delete user crontab entries with preset schedule templates (`@reboot`, `*/5 * * * *`, daily backup).
 - **`raspi-config` Hardware Toggles**: Enable or disable **SSH**, **I2C**, **SPI**, **Serial UART**, **1-Wire**, **Camera**, **VNC**, and **PWM Fan Speed** without navigating ncurses menus.
 
+### 6. 🔗 Tailscale Mesh VPN & Kali Linux VM NetSec Studio *(New in v1.1.0)*
+- **Zero-Config Tailnet Peer Discovery (`100.x.y.z` & MagicDNS)**:
+  - Queries your local Windows Tailscale daemon (`tailscale status --json`) and `100.64.0.0/10` CGNAT interfaces via `GET /api/tailscale/peers` and `GET /api/scan` to auto-discover Raspberry Pi boards, Kali Linux VMs, and remote Linux servers across your Tailnet.
+  - Displays live **Direct WireGuard P2P** vs. **DERP Relay** tunnel status, MagicDNS hostnames (`kali-vm.tailnet.ts.net`), and `tailscale0` RX/TX throughput right inside the Telemetry Dashboard and System Studio.
+  - One-click **Ping Peer** (`POST /api/tailscale/ping`), **Enable Tailscale SSH** (`sudo tailscale up --ssh`), and **Connect SSH / Switch Session** straight from the Tailnet Peers table.
+- **First-Class Kali Linux VM & Remote Linux VM Support**:
+  - Dedicated OS profiles (`osType: 'kali-linux' | 'linux-vm' | 'raspberry-pi'`) and connection transport modes (`connectionVia: 'tailscale' | 'lan'`).
+  - Built-in **Kali Linux VM (Tailscale Mesh Simulator)** (`demo-kali-ts`, `kali@100.104.28.64`, `kali-vm.tailnet.ts.net`) that can stay connected **simultaneously** alongside the Raspberry Pi 5 simulator (`demo-pi5`) for multi-session switching.
+  - Supports full Kali NetSec & Tailscale CLI workflows (`tailscale status`, `tailscale netcheck`, `nmap -sV`, `nikto`, `gobuster`, `hydra`, `msfconsole`, `searchsploit`, `tcpdump`, `ss -tulnp`, `ufw status`) plus automatic **Virtual Hardware Emulation Mode** on the 40-Pin GPIO deck.
+- **Kali Linux Port & Service Recon Scanner (`POST /api/netsec/audit`)**:
+  - Run **Quick Top Ports** or **Service & Banner Audit** Nmap/socket scans against any Tailnet peer or LAN target directly from System Studio and inspect structured open-port tables alongside raw console output.
+
 ---
 
 ## 🏗️ System Architecture
@@ -118,9 +132,10 @@ flowchart LR
         TUN["TCP Port Forwarding (-L / -R)"]
     end
 
-    subgraph Target["🍓 Target Hardware or Simulator"]
-        PI["Physical Raspberry Pi 5 / 4 / 3 / Zero 2W\n(vcgencmd • pinctrl • systemctl • crontab)"]
-        SIM["Built-in Raspberry Pi 5 Live Simulator\n(In-Memory 8GB Pi 5 • Virtual FS • 40-Pin State)"]
+    subgraph Target["🍓🐉 Target Hardware, Tailscale Mesh or Simulator"]
+        PI["Physical Raspberry Pi 5 / 4 / 3 / Zero 2W\n(LAN or Tailscale 100.x.y.z • vcgencmd • pinctrl)"]
+        KALI["Kali Linux VM / Remote Linux VM\n(Tailscale Mesh 100.x.y.z • MagicDNS • Nmap Recon)"]
+        SIM["Built-in Pi 5 + Kali Tailscale Live Simulators\n(In-Memory 8GB Pi 5 & Kali Rolling VM • 40-Pin State)"]
     end
 
     EXE -->|"Spawns & Guards"| API
@@ -128,8 +143,8 @@ flowchart LR
     UI <-->|"REST JSON + WS PTY"| API
     API <--> STORE
     API <--> PTY & SFTP & EXEC & TUN
-    PTY & SFTP & EXEC & TUN <-->|"Port 22 LAN / WAN"| PI
-    API <-->|"Zero-Hardware Mode"| SIM
+    PTY & SFTP & EXEC & TUN <-->|"Port 22 LAN / Tailscale WireGuard"| PI & KALI
+    API <-->|"Zero-Hardware Dual Simulator Mode"| SIM
 ```
 
 ---
@@ -197,13 +212,18 @@ npm run build:exe
 | `/api/system/services` | `GET / POST` | Systemd service list, `start`/`stop`/`restart`/`enable`, and `journalctl` logs |
 | `/api/tunnels` | `GET / POST / DELETE` | Create, list, or close Local (`-L`) and Remote (`-R`) SSH port forwarding tunnels |
 | `/api/system/cron` / `/api/system/config` | `GET / POST` | Manage crontab jobs and `raspi-config` hardware interface toggles |
-| `ws://127.0.0.1:3847/ws/terminal` | `WebSocket` | Full-duplex interactive ANSI/xterm PTY shell stream |
+| `/api/tailscale/status` | `GET` | Active node & remote session Tailscale IPv4/IPv6, MagicDNS, DERP relay & peer matrix |
+| `/api/tailscale/peers` | `GET` | Discover Tailnet peers (`100.x.y.z`) from local Windows Tailscale CLI + simulator |
+| `/api/tailscale/ping` | `POST` | Ping a Tailscale peer over WireGuard P2P / DERP and measure latency |
+| `/api/tailscale/enable-ssh` | `POST` | Enable Tailscale SSH (`sudo tailscale up --ssh`) on the active node |
+| `/api/netsec/audit` | `POST` | Run Kali Linux Nmap / socket port & service recon audit against a target IP/host |
+| `ws://127.0.0.1:3847/ws` | `WebSocket` | Full-duplex interactive ANSI/xterm PTY shell & live telemetry stream |
 
 ---
 
 ## 🧪 Verification & Testing
 
-Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **28/28** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
+Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **34/34** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
 
 ```powershell
 npm test
@@ -247,8 +267,8 @@ pipuls-studio/
 │       ├── PiPulseLauncher.cs        # C# Win32 Native Launcher + System Tray + Single-Instance Guard
 │       └── generate-icon.js          # Programmatic Multi-Res ICO & PNG Asset Generator
 ├── tests/
-│   └── verify-all.js                 # 28-Check End-to-End Integration Test Suite
-├── CHANGELOG.md                      # Release History & v1.0.0 Notes
+│   └── verify-all.js                 # 34-Check End-to-End Integration Test Suite (Pi 5 + Tailscale + Kali VM)
+├── CHANGELOG.md                      # Release History & v1.1.0 / v1.0.0 Notes
 ├── CONTRIBUTING.md                   # Developer Setup & Build Guide
 ├── SECURITY.md                       # Loopback & SSH2 Security Architecture
 └── LICENSE                           # MIT License

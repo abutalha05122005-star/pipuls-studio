@@ -663,6 +663,138 @@ async function main() {
     return `Live WS telemetry received (CPU ${telData.cpu.usagePercent}%, Temp ${telData.thermal.tempC}°C) & state cleaned`;
   });
 
+  // ==========================================================================
+  // 5. Tailscale Mesh VPN & Kali Linux VM / Remote Linux VM support (v1.1.0)
+  // ==========================================================================
+  const KALI_ID = 'demo-kali-ts';
+  const KALI_IP = '100.104.28.64';
+  const PI_TS_IP = '100.88.14.12';
+  let kaliSessionId = null;
+
+  await step('5a. Tailscale peer discovery (GET /api/tailscale/peers + /api/scan Tailscale & Kali peers)', async () => {
+    const peersRes = await apiReq(baseUrl, '/api/tailscale/peers');
+    assert(peersRes.status === 200 && peersRes.json && peersRes.json.ok, `GET /api/tailscale/peers failed: ${peersRes.text}`);
+    const peers = peersRes.json.peers || [];
+    assert(Array.isArray(peers) && peers.length >= 2, `Expected >= 2 Tailnet peers, got ${peers.length}`);
+    const kaliPeer = peers.find((p) => p.ip === KALI_IP || p.tailscaleIp === KALI_IP);
+    assert(kaliPeer, `Kali VM peer ${KALI_IP} missing from /api/tailscale/peers`);
+    assert(kaliPeer.osType === 'kali-linux', `Kali peer osType expected kali-linux, got ${kaliPeer.osType}`);
+    for (const p of peers) {
+      const ip = p.tailscaleIp || p.ip;
+      assert(/^100\.\d+\.\d+\.\d+$/.test(ip), `Peer ${p.hostname} has non-CGNAT Tailscale IP: ${ip}`);
+    }
+    assert(peersRes.json.localNode && peersRes.json.localNode.ip, 'Missing localNode in /api/tailscale/peers');
+
+    const scanRes = await apiReq(baseUrl, '/api/scan');
+    assert(scanRes.status === 200 && scanRes.json && scanRes.json.ok, 'GET /api/scan failed');
+    const devices = scanRes.json.devices || [];
+    const tsKali = devices.find((d) => (d.ip === KALI_IP || d.tailscaleIp === KALI_IP) && d.osType === 'kali-linux');
+    assert(tsKali, '/api/scan did not return the Kali VM Tailscale peer');
+    assert(tsKali.isTailscale === true || tsKali.via === 'tailscale', 'Kali scan entry not flagged as Tailscale-routed');
+    const piDev = devices.find((d) => d.osType === 'raspberry-pi');
+    assert(piDev, '/api/scan did not return a Raspberry Pi device');
+    return `tailnetPeers=${peers.length} (localNode ${peersRes.json.localNode.ip}), scan=${devices.length} incl. Kali ${tsKali.ip} via ${tsKali.via}`;
+  });
+
+  await step('5b. POST /api/connect Kali Linux VM (Tailscale Mesh Simulator) profile', async () => {
+    const profRes = await apiReq(baseUrl, '/api/profiles');
+    const profiles = (profRes.json && (profRes.json.profiles || profRes.json.data)) || [];
+    const kaliProfile = profiles.find((p) => p.id === KALI_ID);
+    assert(kaliProfile, `Missing ${KALI_ID} profile in /api/profiles`);
+    assert(kaliProfile.osType === 'kali-linux', `Profile osType expected kali-linux, got ${kaliProfile.osType}`);
+    assert(kaliProfile.connectionVia === 'tailscale', `Profile connectionVia expected tailscale, got ${kaliProfile.connectionVia}`);
+
+    const connRes = await apiReq(baseUrl, '/api/connect', {
+      method: 'POST',
+      body: { profileId: KALI_ID, id: KALI_ID, authType: 'demo' },
+    });
+    assert(connRes.status === 200 && connRes.json && connRes.json.ok, `POST /api/connect (Kali) failed: ${connRes.text}`);
+    kaliSessionId = connRes.json.sessionId;
+    assert(kaliSessionId, 'Kali connect did not return sessionId');
+    const s = connRes.json.session || connRes.json;
+    assert(s.host === KALI_IP || s.tailscaleIp === KALI_IP, `Kali session host/tailscaleIp mismatch: ${s.host}/${s.tailscaleIp}`);
+    assert(s.osType === 'kali-linux', `Kali session osType expected kali-linux, got ${s.osType}`);
+    assert(s.connectionVia === 'tailscale', `Kali session connectionVia expected tailscale, got ${s.connectionVia}`);
+    const sessions = connRes.json.sessions || [];
+    assert(sessions.some((x) => x.sessionId === sessionId), 'Raspberry Pi session should stay connected alongside Kali (multi-session)');
+    return `sessionId=${kaliSessionId}, ${s.username}@${s.host} (${s.magicDns}), osType=${s.osType}, via=${s.connectionVia}, sessions=${sessions.length}`;
+  });
+
+  await step('5c. POST /api/exec on Kali VM (tailscale status, nmap -sV 127.0.0.1, whoami)', async () => {
+    const run = async (command) => {
+      const r = await apiReq(baseUrl, '/api/exec', { method: 'POST', body: { sessionId: kaliSessionId, command } });
+      assert(r.status === 200 && r.json && r.json.ok, `exec "${command}" failed: ${r.text}`);
+      return String(r.json.stdout || '');
+    };
+    const ts = await run('tailscale status');
+    assert(ts.includes(KALI_IP) && /100\.\d+\.\d+\.\d+/.test(ts), `Unexpected tailscale status stdout: ${ts}`);
+    const nm = await run('nmap -sV 127.0.0.1');
+    assert(/Nmap scan report/i.test(nm) && /\d+\/tcp\s+open/.test(nm), `Unexpected nmap stdout: ${nm.slice(0, 300)}`);
+    const who = (await run('whoami')).trim();
+    assert(who === 'kali', `whoami expected "kali", got "${who}"`);
+    const openCount = (nm.match(/\d+\/tcp\s+open/g) || []).length;
+    return `tailscale status OK (${ts.trim().split('\n').length} peers), nmap open ports=${openCount}, whoami=${who}`;
+  });
+
+  await step('5d. Tailscale API (GET /api/tailscale/status, POST /ping, POST /enable-ssh)', async () => {
+    const stRes = await apiReq(baseUrl, `/api/tailscale/status?sessionId=${encodeURIComponent(kaliSessionId)}`);
+    assert(stRes.status === 200 && stRes.json && stRes.json.ok, `GET /api/tailscale/status failed: ${stRes.text}`);
+    const rs = stRes.json.remoteSession || {};
+    assert(rs.ip === KALI_IP, `remoteSession.ip expected ${KALI_IP}, got ${rs.ip}`);
+    assert(rs.osType === 'kali-linux' && rs.magicDns, 'remoteSession missing osType/magicDns');
+    assert(Array.isArray(stRes.json.peers) && stRes.json.peers.length >= 2, 'Tailscale status missing peers');
+
+    const pingRes = await apiReq(baseUrl, '/api/tailscale/ping', {
+      method: 'POST',
+      body: { sessionId: kaliSessionId, target: PI_TS_IP },
+    });
+    assert(pingRes.status === 200 && pingRes.json && pingRes.json.ok, `POST /api/tailscale/ping failed: ${pingRes.text}`);
+    assert(pingRes.json.reachable === true && Number(pingRes.json.latencyMs) > 0, `Ping not reachable: ${pingRes.text}`);
+
+    const sshRes = await apiReq(baseUrl, '/api/tailscale/enable-ssh', {
+      method: 'POST',
+      body: { sessionId: kaliSessionId },
+    });
+    assert(sshRes.status === 200 && sshRes.json && sshRes.json.ok, `POST /api/tailscale/enable-ssh failed: ${sshRes.text}`);
+    assert(sshRes.json.sshEnabled === true, 'enable-ssh did not report sshEnabled=true');
+    return `node ${rs.ip} (${rs.magicDns}, ${rs.relayMode}), peers=${stRes.json.peers.length}, ping ${PI_TS_IP}=${pingRes.json.latencyMs}ms (${pingRes.json.path}), Tailscale SSH enabled`;
+  });
+
+  await step('5e. Kali NetSec recon (POST /api/netsec/audit)', async () => {
+    const auditRes = await apiReq(baseUrl, '/api/netsec/audit', {
+      method: 'POST',
+      body: { sessionId: kaliSessionId, target: '127.0.0.1', mode: 'service' },
+    });
+    assert(auditRes.status === 200 && auditRes.json && auditRes.json.ok, `POST /api/netsec/audit failed: ${auditRes.text}`);
+    const ports = auditRes.json.openPorts || [];
+    assert(Array.isArray(ports) && ports.length > 0, 'Audit returned no open ports');
+    for (const p of ports) {
+      assert(Number(p.port) > 0 && p.protocol && p.state && p.service, `Malformed port row: ${JSON.stringify(p)}`);
+    }
+    assert(typeof auditRes.json.rawOutput === 'string' && auditRes.json.rawOutput.length > 0, 'Audit missing rawOutput console');
+    return `${ports.length} open ports on ${auditRes.json.target} (${ports.map((p) => `${p.port}/${p.service}`).join(', ')})`;
+  });
+
+  await step('5f. Frontend Tailscale & Kali UI contracts (terminal, hardware, system studio)', async () => {
+    const read = (rel) => fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+    const appJs = read('src/frontend/app.js');
+    const sysJs = read('src/frontend/system-studio.js');
+    const termJs = read('src/frontend/terminal-deck.js');
+    const hwJs = read('src/frontend/hardware-gpio.js');
+    assert(/kali/i.test(appJs) && /tailscale/i.test(appJs), 'app.js missing Tailscale/Kali session handling');
+    assert(sysJs.includes('/api/tailscale/status') && sysJs.includes('/api/netsec/audit'), 'system-studio.js missing Tailscale Mesh & Kali NetSec panel API calls');
+    assert(sysJs.includes('/api/tailscale/ping') && sysJs.includes('/api/tailscale/enable-ssh'), 'system-studio.js missing ping / enable-ssh actions');
+    assert(/tailscale status/.test(termJs) && /kali/i.test(termJs), 'terminal-deck.js missing Tailscale/Kali quick commands');
+    assert(/kali-linux|linux-vm/.test(hwJs) && /tailscale/i.test(hwJs), 'hardware-gpio.js missing Kali VM GPIO emulation / Tailscale tunnel card');
+    return 'Terminal, Telemetry/GPIO, and System Studio Tailscale & Kali UI hooks present';
+  });
+
+  // Disconnect Kali session so the default Pi session state is untouched
+  if (kaliSessionId) {
+    await apiReq(baseUrl, '/api/disconnect', { method: 'POST', body: { sessionId: kaliSessionId } }).catch(() => {});
+    await apiReq(baseUrl, '/api/history', { method: 'DELETE' }).catch(() => {});
+  }
+
   // Close server cleanly
   if (serverInfo && serverInfo.server) {
     serverInfo.server.close();

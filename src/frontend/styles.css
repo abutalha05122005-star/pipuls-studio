@@ -1674,3 +1674,235 @@ pre,
   border-color: rgba(255, 42, 109, 0.4);
   color: #ffffff;
 }
+
+/* ============================================================================
+   8. TAILSCALE MESH VPN & KALI LINUX VM / NETSEC ACCENTS & TOPOLOGY STYLES
+   ============================================================================ */
+:root {
+  --accent-tailscale: #3b82f6;
+  --accent-tailscale-dim: rgba(59, 130, 246, 0.16);
+  --accent-kali: #8b5cf6;
+  --accent-kali-dim: rgba(139, 92, 246, 0.18);
+}
+
+/* Titlebar Tailscale Mesh Pill Button */
+.tb-btn-tailscale {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.16), rgba(6, 182, 212, 0.14));
+  border-color: rgba(59, 130, 246, 0.45);
+  color: #60a5fa;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.18);
+}
+
+.tb-btn-tailscale:hover {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.32), rgba(6, 182, 212, 0.28));
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(6, 182, 212, 0.35);
+}
+
+.tb-btn-tailscale.mesh-active-kali {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(6, 182, 212, 0.18));
+  border-color: rgba(139, 92, 246, 0.55);
+  color: #c4b5fd;
+  box-shadow: 0 0 14px rgba(139, 92, 246, 0.28);
+}
+
+.connection-badge.mode-kali {
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.2), rgba(6, 182, 212, 0.16));
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.45);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.2);
+}
+
+.connection-badge.mode-tailscale {
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.18), rgba(6, 182, 212, 0.16));
+  color: #7dd3fc;
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+/* Tailscale & Kali Badges */
+.badge-tailscale,
+.badge-blue {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(6, 182, 212, 0.15));
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.42);
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.15);
+}
+
+.badge-kali,
+.badge-violet,
+.badge-purple {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(6, 182, 212, 0.14));
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.45);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.18);
+}
+
+.btn-tailscale {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(59, 130, 246, 0.48);
+  color: #60a5fa;
+}
+
+.btn-tailscale:hover:not(:disabled) {
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.35);
+}
+
+.btn-kali {
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(139, 92, 246, 0.5);
+  color: #c4b5fd;
+}
+
+.btn-kali:hover:not(:disabled) {
+  background: #8b5cf6;
+  border-color: #8b5cf6;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.4);
+}
+
+/* Profile Form Quick Presets Bar */
+.profile-presets-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.preset-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: #090e1a;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: #ffffff;
+}
+
+.preset-chip.active {
+  background: rgba(255, 42, 109, 0.15);
+  border-color: rgba(255, 42, 109, 0.48);
+  color: #ff7aa5;
+}
+
+.preset-chip-kali.active,
+.preset-chip-kali:hover {
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(139, 92, 246, 0.55);
+  color: #d8b4fe;
+}
+
+.preset-chip-tailscale.active,
+.preset-chip-tailscale:hover {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(59, 130, 246, 0.55);
+  color: #7dd3fc;
+}
+
+.tailscale-ssh-hint-box {
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.discovery-ts-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.26);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Peer Topology Cards & NetSec Port Audit Tables */
+.peer-topology-grid,
+.tailscale-topology-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 10px;
+}
+
+.peer-topology-card,
+.ts-peer-card {
+  background: linear-gradient(180deg, #11192c 0%, #0c1220 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: all var(--transition-fast);
+}
+
+.peer-topology-card:hover,
+.ts-peer-card:hover {
+  border-color: rgba(59, 130, 246, 0.48);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.peer-topology-card.is-kali,
+.ts-peer-card.is-kali {
+  border-color: rgba(139, 92, 246, 0.42);
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.1) 0%, #0c1220 100%);
+}
+
+.peer-topology-card.is-current,
+.ts-peer-card.is-current {
+  border-color: rgba(16, 185, 129, 0.5);
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.12);
+}
+
+.netsec-audit-panel,
+.netsec-audit-card {
+  background: #0c1220;
+  border: 1px solid rgba(139, 92, 246, 0.32);
+  border-radius: 9px;
+  padding: 12px;
+}
+
+.netsec-port-table th {
+  background: #141b30;
+  color: #c4b5fd;
+}
+
+.port-badge-open {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+

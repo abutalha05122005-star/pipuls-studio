@@ -629,6 +629,71 @@
         display: inline-block;
         margin-right: 4px;
       }
+      .hw-ts-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(8, 47, 73, 0.45));
+        border: 1px solid rgba(6, 182, 212, 0.4);
+        border-left: 4px solid #06b6d4;
+        border-radius: 11px;
+        padding: 12px 16px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+      }
+      .hw-ts-banner.kali {
+        background: linear-gradient(135deg, rgba(17, 24, 39, 0.96), rgba(76, 29, 149, 0.38));
+        border-color: rgba(139, 92, 246, 0.48);
+        border-left-color: #8b5cf6;
+      }
+      .hw-ts-metrics {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+      .hw-ts-stat {
+        background: rgba(9, 13, 22, 0.72);
+        border: 1px solid rgba(51, 65, 85, 0.75);
+        border-radius: 8px;
+        padding: 6px 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .hw-ts-stat-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #94a3b8;
+        font-weight: 700;
+      }
+      .hw-ts-stat-val {
+        font-size: 12.5px;
+        font-weight: 800;
+        color: #f8fafc;
+        font-family: 'JetBrains Mono', Consolas, monospace;
+      }
+      .hw-gpio-mode-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 11px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 700;
+      }
+      .hw-gpio-mode-badge.kali {
+        background: rgba(139, 92, 246, 0.18);
+        color: #d8b4fe;
+        border: 1px solid rgba(139, 92, 246, 0.5);
+      }
+      .hw-gpio-mode-badge.pi {
+        background: rgba(16, 185, 129, 0.15);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.4);
+      }
     `;
     document.head.appendChild(style);
   }
@@ -941,6 +1006,38 @@
     const disks = Array.isArray(t.disks) ? t.disks : [];
     const netIfaces = Array.isArray(t.network?.interfaces) ? t.network.interfaces : [];
 
+    const activeSess = window.PiApp?.state?.activeSession || {};
+    const resolvedOsType =
+      t.osType ||
+      activeSess.osType ||
+      activeSess.systemInfo?.osType ||
+      (/kali/i.test(String(t.hostname || '')) || /kali/i.test(String(t.os || ''))
+        ? 'kali-linux'
+        : 'raspberry-pi');
+    const isKaliOrVm = resolvedOsType === 'kali-linux' || resolvedOsType === 'linux-vm';
+    const isKali = resolvedOsType === 'kali-linux';
+
+    const tsObj = t.tailscale || {};
+    const tsIface =
+      netIfaces.find((i) => i && (i.name === 'tailscale0' || String(i.ip || '').startsWith('100.'))) ||
+      null;
+    const tsIp =
+      tsObj.ip ||
+      tsIface?.ip ||
+      activeSess.tailscaleIp ||
+      (isKali ? '100.104.28.64' : '100.88.14.12');
+    const tsMagicDns =
+      tsObj.magicDns ||
+      activeSess.magicDns ||
+      `${escapeHtml(t.hostname || (isKali ? 'kali-vm' : 'raspberrypi'))}.tailnet.ts.net`;
+    const tsRelayRaw = String(tsObj.relayMode || 'direct').toLowerCase();
+    const isDerpRelay = tsRelayRaw.includes('derp');
+    const tsTunnelModeLabel = isDerpRelay
+      ? `DERP Relay (${String(tsObj.derpRegion || 'NYC').toUpperCase()})`
+      : 'Direct WireGuard P2P';
+    const tsRxKbps = Number(tsIface?.rxKbps ?? (isKali ? 186.4 : 54.2)).toFixed(1);
+    const tsTxKbps = Number(tsIface?.txKbps ?? (isKali ? 64.2 : 18.4)).toFixed(1);
+
     // Build 20 pairs for physical pins 1..40
     const pinPairsHtml = [];
     for (let i = 0; i < 40; i += 2) {
@@ -961,7 +1058,7 @@
         <!-- System Identity Banner -->
         <div class="hw-banner">
           <div class="hw-banner-left">
-            <div class="hw-chip-icon">BCM<br/>2712</div>
+            <div class="hw-chip-icon">${isKali ? 'KALI<br/>VM' : isKaliOrVm ? 'LINUX<br/>VM' : 'BCM<br/>2712'}</div>
             <div>
               <div class="hw-banner-title">
                 <span>${escapeHtml(t.model || 'Raspberry Pi 5 Model B')}</span>
@@ -985,6 +1082,55 @@
             </button>
             <button type="button" class="hw-btn" id="hw-btn-refresh-now">
               ↻ Refresh Telemetry & GPIO
+            </button>
+          </div>
+        </div>
+
+        <!-- Tailscale Mesh & Tunnel Status Banner/Card -->
+        <div class="hw-ts-banner ${isKali ? 'kali' : ''}" id="hw-tailscale-banner">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:38px;height:38px;border-radius:9px;background:rgba(6,182,212,0.16);border:1px solid rgba(6,182,212,0.45);display:flex;align-items:center;justify-content:center;font-size:18px;">
+              🔗
+            </div>
+            <div>
+              <div style="font-size:13.5px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>Tailscale Mesh & WireGuard Tunnel Status</span>
+                <span class="hw-health-pill ok" style="font-size:10.5px;padding:2px 8px;">
+                  ● ${escapeHtml(tsTunnelModeLabel)}
+                </span>
+                ${
+                  tsObj.sshEnabled !== false
+                    ? `<span class="hw-health-pill ok" style="font-size:10.5px;padding:2px 8px;">🔑 Tailscale SSH Ready</span>`
+                    : ''
+                }
+              </div>
+              <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">
+                Encrypted point-to-point WireGuard mesh interface (<code>tailscale0</code>) across CGNAT <code>100.64.0.0/10</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="hw-ts-metrics">
+            <div class="hw-ts-stat">
+              <span class="hw-ts-stat-label">Tailscale IPv4</span>
+              <span class="hw-ts-stat-val" style="color:#38bdf8;">${escapeHtml(tsIp)}</span>
+            </div>
+            <div class="hw-ts-stat">
+              <span class="hw-ts-stat-label">MagicDNS Hostname</span>
+              <span class="hw-ts-stat-val" style="color:#e2e8f0;">${escapeHtml(tsMagicDns)}</span>
+            </div>
+            <div class="hw-ts-stat">
+              <span class="hw-ts-stat-label">Tunnel Mode</span>
+              <span class="hw-ts-stat-val" style="color:${isDerpRelay ? '#fbbf24' : '#34d399'};">${escapeHtml(tsTunnelModeLabel)}</span>
+            </div>
+            <div class="hw-ts-stat">
+              <span class="hw-ts-stat-label">tailscale0 Live Throughput</span>
+              <span class="hw-ts-stat-val">
+                <span style="color:#34d399;">↓ ${tsRxKbps} KB/s</span> • <span style="color:#38bdf8;">↑ ${tsTxKbps} KB/s</span>
+              </span>
+            </div>
+            <button type="button" class="hw-btn" id="hw-btn-open-ts-studio" title="Open Tailscale Mesh & Kali NetSec Studio">
+              🔗 Mesh & NetSec Studio
             </button>
           </div>
         </div>
@@ -1163,11 +1309,13 @@
         <div class="hw-gpio-section">
           <div class="hw-gpio-header-bar">
             <div>
-              <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;">
+              <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span>🎛️ Interactive 40-Pin Physical GPIO Header (J8 Board Layout)</span>
-                <span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.15);color:#34d399;border:1px solid rgba(16,185,129,0.35);">
-                  BCM2712 / RP1 Southbridge
-                </span>
+                ${
+                  isKaliOrVm
+                    ? `<span class="hw-gpio-mode-badge kali" id="hw-gpio-os-badge">🐉 Kali / Virtual Machine Mode — 40-Pin GPIO Header running in Virtual Hardware Emulation Mode</span>`
+                    : `<span class="hw-gpio-mode-badge pi" id="hw-gpio-os-badge">🍓 Physical J8 40-Pin Header</span>`
+                }
               </div>
               <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
                 Click any GPIO pin on the dual-row physical header to inspect or toggle Mode (IN/OUT), Output Level (3.3V/0V), and Pull Resistors.
@@ -1252,6 +1400,18 @@
       refreshBtn.addEventListener('click', async () => {
         await Promise.all([refreshTelemetry(), refreshGpio()]);
         showToast('Telemetry and 40-pin GPIO states refreshed', 'success');
+      });
+    }
+
+    const openTsStudioBtn = mount.querySelector('#hw-btn-open-ts-studio');
+    if (openTsStudioBtn) {
+      openTsStudioBtn.addEventListener('click', () => {
+        if (window.PiApp && typeof window.PiApp.switchView === 'function') {
+          window.PiApp.switchView('system');
+        }
+        if (window.PiSystem && typeof window.PiSystem.switchTab === 'function') {
+          window.PiSystem.switchTab('tailscale');
+        }
       });
     }
 

@@ -9,6 +9,7 @@
     { id: 'processes', label: 'Process Task Manager', badge: 'TOP / PS', icon: '⚡' },
     { id: 'services', label: 'Systemd Services & Logs', badge: 'SYSTEMCTL', icon: '⚙️' },
     { id: 'network', label: 'SSH Tunnels & Ports', badge: 'FORWARD', icon: '🌐' },
+    { id: 'tailscale', label: 'Tailscale Mesh & Kali NetSec', badge: 'WIREGUARD / NMAP', icon: '🔗' },
     { id: 'cron', label: 'Cron & Startup Scheduler', badge: 'CRONTAB', icon: '⏱️' },
     { id: 'config', label: 'Raspi-Config & Power', badge: 'INTERFACES', icon: '🍓' }
   ];
@@ -117,6 +118,101 @@
       vnc: false,
       camera: true,
       fan: true
+    },
+    // 6. Tailscale Mesh & Kali Linux NetSec
+    tailscaleStatus: {
+      localHost: {
+        installed: false,
+        online: true,
+        ip: '100.64.10.5',
+        hostname: 'windows-workstation',
+        magicDns: 'windows-workstation.tailnet.ts.net',
+        status: 'Simulator Mesh Active'
+      },
+      remoteSession: {
+        connected: true,
+        sessionId: 'demo-pi5',
+        osType: 'raspberry-pi',
+        connectionVia: 'lan',
+        tailscaleEnabled: true,
+        ip: '100.88.14.12',
+        ipv6: 'fd7a:115c:a1e0::1412',
+        hostname: 'raspberrypi-5',
+        magicDns: 'raspberrypi-5.tailnet.ts.net',
+        tailnet: 'tailnet.ts.net',
+        sshEnabled: true,
+        relayMode: 'direct',
+        derpRegion: 'NYC',
+        version: '1.76.6'
+      },
+      peers: [
+        {
+          id: 'ts-peer-kali',
+          hostname: 'kali-vm',
+          ip: '100.104.28.64',
+          magicDns: 'kali-vm.tailnet.ts.net',
+          os: 'Kali GNU/Linux Rolling (2026.1)',
+          osType: 'kali-linux',
+          online: true,
+          relay: 'direct',
+          latencyMs: 3.8,
+          sshOpen: true
+        },
+        {
+          id: 'ts-peer-pi5',
+          hostname: 'raspberrypi-5',
+          ip: '100.88.14.12',
+          magicDns: 'raspberrypi-5.tailnet.ts.net',
+          os: 'Debian GNU/Linux 12 (bookworm)',
+          osType: 'raspberry-pi',
+          online: true,
+          relay: 'direct',
+          latencyMs: 2.4,
+          sshOpen: true
+        },
+        {
+          id: 'ts-peer-win',
+          hostname: 'windows-workstation',
+          ip: '100.64.10.5',
+          magicDns: 'windows-workstation.tailnet.ts.net',
+          os: 'Windows 11 Pro',
+          osType: 'windows',
+          online: true,
+          relay: 'local',
+          latencyMs: 0.4,
+          sshOpen: false
+        },
+        {
+          id: 'ts-peer-vps',
+          hostname: 'cloud-vps-exit',
+          ip: '100.119.44.90',
+          magicDns: 'cloud-vps-exit.tailnet.ts.net',
+          os: 'Ubuntu 24.04 LTS',
+          osType: 'linux-vm',
+          online: true,
+          relay: 'derp-nyc',
+          latencyMs: 18.6,
+          sshOpen: true
+        }
+      ]
+    },
+    pingResultsByIp: {},
+    pingingIp: null,
+    enablingTsSsh: false,
+    netsecTarget: '127.0.0.1',
+    netsecMode: 'quick', // 'quick' | 'full'
+    netsecRunning: false,
+    netsecResult: {
+      target: '127.0.0.1',
+      mode: 'quick',
+      durationMs: 340,
+      openPorts: [
+        { port: 22, protocol: 'tcp', state: 'open', service: 'ssh', version: 'OpenSSH 9.7p1 Debian 7 + Tailscale SSH' },
+        { port: 80, protocol: 'tcp', state: 'open', service: 'http', version: 'nginx / Apache Telemetry Web Interface' },
+        { port: 1880, protocol: 'tcp', state: 'open', service: 'http', version: 'Node-RED IoT Automation Runtime' },
+        { port: 8080, protocol: 'tcp', state: 'open', service: 'http-proxy', version: 'Burp Suite / HTTP Proxy Listener' }
+      ],
+      rawOutput: 'Click "Run Nmap / Socket Recon" to execute live port & service banner discovery against 127.0.0.1 or any Tailnet peer IP (100.x.y.z).'
     }
   };
 
@@ -598,11 +694,33 @@
     }
   }
 
+  async function refreshTailscale() {
+    try {
+      const sessionId = getSessionId();
+      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const res = await apiCall(`/api/tailscale/status${q}`);
+      const payload = res?.status && typeof res.status === 'object' ? res.status : res;
+      if (payload && (payload.remoteSession || payload.peers)) {
+        state.tailscaleStatus = {
+          localHost: payload.localHost || state.tailscaleStatus.localHost,
+          remoteSession: payload.remoteSession || state.tailscaleStatus.remoteSession,
+          peers: Array.isArray(payload.peers) && payload.peers.length > 0 ? payload.peers : state.tailscaleStatus.peers
+        };
+      }
+      render();
+      return state.tailscaleStatus;
+    } catch (err) {
+      render();
+      return state.tailscaleStatus;
+    }
+  }
+
   async function refreshAll() {
     await Promise.all([
       refreshProcesses(),
       refreshServices(),
       refreshNetwork(),
+      refreshTailscale(),
       refreshCron(),
       refreshRaspiConfig()
     ]);
@@ -1085,6 +1203,290 @@
     `;
   }
 
+  function formatOsBadge(osType, osLabel) {
+    const t = String(osType || '').toLowerCase();
+    if (t === 'kali-linux' || /kali/i.test(osLabel)) {
+      return `<span class="sys-badge" style="background:rgba(139,92,246,0.2);color:#d8b4fe;border:1px solid rgba(139,92,246,0.5);">🐉 Kali Linux</span>`;
+    }
+    if (t === 'raspberry-pi' || /raspberry|debian.*bookworm/i.test(osLabel)) {
+      return `<span class="sys-badge" style="background:rgba(255,42,109,0.18);color:#fda4af;border:1px solid rgba(255,42,109,0.45);">🍓 Raspberry Pi</span>`;
+    }
+    if (t === 'windows' || /windows/i.test(osLabel)) {
+      return `<span class="sys-badge" style="background:rgba(59,130,246,0.18);color:#93c5fd;border:1px solid rgba(59,130,246,0.45);">🪟 Windows</span>`;
+    }
+    return `<span class="sys-badge" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.4);">🐧 Linux</span>`;
+  }
+
+  function renderTailscaleTab() {
+    const ts = state.tailscaleStatus || {};
+    const remote = ts.remoteSession || {};
+    const localHost = ts.localHost || {};
+    const peers = Array.isArray(ts.peers) ? ts.peers : [];
+    const isDerp = String(remote.relayMode || '').toLowerCase().includes('derp');
+    const audit = state.netsecResult || { target: state.netsecTarget, mode: state.netsecMode, openPorts: [], rawOutput: '' };
+    const openPorts = Array.isArray(audit.openPorts) ? audit.openPorts : [];
+
+    return `
+      <div class="sys-panel">
+        <!-- 1. Tailscale Mesh Node & Peer Topology Manager -->
+        <div class="sys-toolbar">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>🔗 Tailscale Mesh Node & Peer Topology Manager</span>
+              <span class="sys-badge active">● WireGuard Mesh Active (${escapeHtml(remote.tailnet || 'tailnet.ts.net')})</span>
+            </div>
+            <div style="font-size:12px;color:#94a3b8;">
+              Inspect active Tailscale IPv4/IPv6 addresses, MagicDNS domain, DERP relay status, ping Tailnet peers, or switch SSH session directly to any Kali Linux VM or Raspberry Pi peer.
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="sys-btn sys-btn-emerald" id="sys-ts-enable-ssh" ${state.enablingTsSsh ? 'disabled' : ''}>
+              🔑 ${state.enablingTsSsh ? 'Enabling Tailscale SSH...' : 'Enable Tailscale SSH (tailscale up --ssh)'}
+            </button>
+            <button type="button" class="sys-btn" id="sys-ts-refresh">
+              ↻ Refresh Mesh
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Node Tailscale Summary Cards -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;">
+          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #06b6d4;border-radius:9px;padding:10px 12px;">
+            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Active Node Tailscale IPv4</div>
+            <div style="font-size:16px;font-weight:800;color:#38bdf8;font-family:'JetBrains Mono',Consolas,monospace;margin-top:3px;">
+              ${escapeHtml(remote.ip || '100.104.28.64')}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">Host: ${escapeHtml(remote.hostname || 'kali-vm')}</div>
+          </div>
+
+          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #8b5cf6;border-radius:9px;padding:10px 12px;">
+            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tailscale IPv6 (ULA)</div>
+            <div style="font-size:13px;font-weight:700;color:#d8b4fe;font-family:'JetBrains Mono',Consolas,monospace;margin-top:5px;word-break:break-all;">
+              ${escapeHtml(remote.ipv6 || 'fd7a:115c:a1e0::681c:40')}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">WireGuard /128 Node Address</div>
+          </div>
+
+          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #10b981;border-radius:9px;padding:10px 12px;">
+            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">MagicDNS Domain</div>
+            <div style="font-size:13px;font-weight:800;color:#34d399;font-family:'JetBrains Mono',Consolas,monospace;margin-top:5px;word-break:break-all;">
+              ${escapeHtml(remote.magicDns || 'kali-vm.tailnet.ts.net')}
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">Tailnet: ${escapeHtml(remote.tailnet || 'tailnet.ts.net')}</div>
+          </div>
+
+          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #f59e0b;border-radius:9px;padding:10px 12px;">
+            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">DERP Region & Tunnel</div>
+            <div style="font-size:13.5px;font-weight:800;color:${isDerp ? '#fbbf24' : '#34d399'};margin-top:4px;">
+              ${isDerp ? 'DERP Relay' : 'Direct WireGuard P2P'} (${escapeHtml(remote.derpRegion || 'NYC')})
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">Local Windows: ${escapeHtml(localHost.ip || '100.64.10.5')}</div>
+          </div>
+
+          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #ff2a6d;border-radius:9px;padding:10px 12px;">
+            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tailscale SSH Status</div>
+            <div style="margin-top:5px;">
+              <span class="sys-badge ${remote.sshEnabled !== false ? 'active' : 'inactive'}">
+                ${remote.sshEnabled !== false ? '● ENABLED (Port 22 ACL)' : '○ DISABLED'}
+              </span>
+            </div>
+            <div style="font-size:11px;color:#64748b;margin-top:4px;">Daemon v${escapeHtml(remote.version || '1.76.6')}</div>
+          </div>
+        </div>
+
+        <!-- Tailnet Peers Table -->
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:13.5px;font-weight:800;color:#f8fafc;">
+              🌐 Tailnet Mesh Peers (${peers.length} nodes discovered)
+            </div>
+            <div style="font-size:11.5px;color:#94a3b8;">
+              Click <strong>Ping Peer</strong> to measure live WireGuard latency or <strong>Connect SSH / Switch Session</strong> to jump to that machine.
+            </div>
+          </div>
+
+          <div class="sys-table-wrap">
+            <table class="sys-table">
+              <thead>
+                <tr>
+                  <th>Peer Hostname</th>
+                  <th>Tailscale IP</th>
+                  <th>MagicDNS Name</th>
+                  <th>OS</th>
+                  <th>Tunnel / Relay & Latency</th>
+                  <th style="text-align:right;">Mesh Peer Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${peers
+                  .map((p) => {
+                    const pingInfo = state.pingResultsByIp[p.ip];
+                    const isPinging = state.pingingIp === p.ip;
+                    const relayStr = String(p.relay || 'direct').toLowerCase();
+                    const isPeerDerp = relayStr.includes('derp');
+                    const isLocal = relayStr === 'local';
+                    const latVal = pingInfo ? pingInfo.latencyMs : p.latencyMs;
+                    return `
+                      <tr>
+                        <td>
+                          <div style="font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:6px;">
+                            <span style="width:8px;height:8px;border-radius:50%;background:${p.online !== false ? '#10b981' : '#64748b'};display:inline-block;"></span>
+                            <span>${escapeHtml(p.hostname)}</span>
+                            ${p.isCurrentSession ? `<span class="sys-badge active" style="font-size:9.5px;padding:1px 6px;">ACTIVE</span>` : ''}
+                          </div>
+                          <div style="font-size:11px;color:#64748b;">${escapeHtml(p.os || '')}</div>
+                        </td>
+                        <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#38bdf8;font-weight:700;">
+                          ${escapeHtml(p.ip)}
+                        </td>
+                        <td style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;color:#cbd5e1;">
+                          ${escapeHtml(p.magicDns || `${p.hostname}.tailnet.ts.net`)}
+                        </td>
+                        <td>
+                          ${formatOsBadge(p.osType, p.os)}
+                        </td>
+                        <td>
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span class="sys-badge ${isPeerDerp ? 'inactive' : 'active'}" style="${isPeerDerp ? 'color:#fbbf24;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.14);' : ''}">
+                              ${isLocal ? '● Local Host' : isPeerDerp ? `⇄ DERP (${escapeHtml(p.relay)})` : '⚡ Direct P2P'}
+                            </span>
+                            ${
+                              latVal !== undefined && latVal !== null
+                                ? `<span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;font-weight:700;color:${pingInfo ? '#38bdf8' : '#34d399'};">
+                                    ${Number(latVal).toFixed(1)} ms${pingInfo ? ' (pong)' : ''}
+                                  </span>`
+                                : ''
+                            }
+                          </div>
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                          <button type="button" class="sys-btn" data-ts-ping="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" style="padding:4px 8px;font-size:11px;" ${isPinging ? 'disabled' : ''}>
+                            ${isPinging ? '⏳ Pinging...' : '📡 Ping Peer'}
+                          </button>
+                          <button type="button" class="sys-btn" data-ts-copy="${escapeHtml(p.ip)}" style="padding:4px 8px;font-size:11px;margin-left:4px;">
+                            📋 Copy Tailscale IP
+                          </button>
+                          <button type="button" class="sys-btn" data-ts-scan-target="${escapeHtml(p.ip)}" style="padding:4px 8px;font-size:11px;margin-left:4px;" title="Load peer IP into Kali Port Scanner below">
+                            🎯 Audit Ports
+                          </button>
+                          <button type="button" class="sys-btn sys-btn-primary" data-ts-connect="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" data-ts-os="${escapeHtml(p.osType || 'linux-vm')}" style="padding:4px 9px;font-size:11px;margin-left:4px;">
+                            🔌 Connect SSH / Switch Session
+                          </button>
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 2. Kali Linux Port & Service Recon Scanner -->
+        <div style="border-top:1px solid #1e293b;padding-top:14px;margin-top:4px;display:flex;flex-direction:column;gap:12px;">
+          <div class="sys-toolbar">
+            <div>
+              <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;">
+                <span>🐉 Kali Linux Port & Service Recon Scanner (<code>nmap</code> / Socket Audit)</span>
+                <span class="sys-badge" style="background:rgba(139,92,246,0.2);color:#d8b4fe;border:1px solid rgba(139,92,246,0.45);">NETSEC RECON</span>
+              </div>
+              <div style="font-size:12px;color:#94a3b8;">
+                Run active TCP/UDP port discovery and service banner enumeration against <code>127.0.0.1</code> or any Tailnet peer IP (<code>100.x.y.z</code>).
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span style="font-size:11px;color:#94a3b8;font-weight:700;">Quick Targets:</span>
+              <button type="button" class="sys-btn" data-netsec-preset-ip="127.0.0.1" style="padding:3px 8px;font-size:11px;">127.0.0.1 (Local)</button>
+              <button type="button" class="sys-btn" data-netsec-preset-ip="100.104.28.64" style="padding:3px 8px;font-size:11px;">🐉 100.104.28.64 (kali-vm)</button>
+              <button type="button" class="sys-btn" data-netsec-preset-ip="100.88.14.12" style="padding:3px 8px;font-size:11px;">🍓 100.88.14.12 (raspberrypi-5)</button>
+            </div>
+          </div>
+
+          <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
+            <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:220px;">
+              <label style="font-size:11px;color:#06b6d4;font-weight:700;">Target IP / Tailscale Peer IP</label>
+              <input type="text" class="sys-input" id="sys-netsec-target" value="${escapeHtml(state.netsecTarget)}" placeholder="127.0.0.1 or 100.104.28.64" style="font-family:'JetBrains Mono',Consolas,monospace;" />
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;width:230px;">
+              <label style="font-size:11px;color:#d8b4fe;font-weight:700;">Scan Profile</label>
+              <select class="sys-input" id="sys-netsec-mode">
+                <option value="quick" ${state.netsecMode === 'quick' ? 'selected' : ''}>Quick Top Ports (nmap -F)</option>
+                <option value="full" ${state.netsecMode === 'full' ? 'selected' : ''}>Service & Banner Audit (nmap -sV)</option>
+              </select>
+            </div>
+            <button type="button" class="sys-btn sys-btn-primary" id="sys-netsec-run" style="height:34px;" ${state.netsecRunning ? 'disabled' : ''}>
+              ${state.netsecRunning ? '⏳ Running Nmap Recon...' : '🔍 Run Nmap / Socket Recon'}
+            </button>
+          </div>
+
+          <div class="sys-grid-2">
+            <!-- Discovered Open Ports Table -->
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:12.5px;font-weight:700;color:#f8fafc;">
+                  Discovered Open Ports on <code>${escapeHtml(audit.target || state.netsecTarget)}</code> (${openPorts.length})
+                </span>
+                ${audit.durationMs ? `<span class="sys-badge active">${audit.durationMs} ms</span>` : ''}
+              </div>
+              <div class="sys-table-wrap">
+                <table class="sys-table">
+                  <thead>
+                    <tr>
+                      <th>Port</th>
+                      <th>Protocol</th>
+                      <th>State</th>
+                      <th>Service</th>
+                      <th>Version / Banner</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${
+                      openPorts.length === 0
+                        ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">No open ports listed yet. Click "Run Nmap / Socket Recon" above.</td></tr>`
+                        : openPorts
+                            .map(
+                              (p) => `
+                          <tr>
+                            <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#38bdf8;font-weight:800;">
+                              ${escapeHtml(p.port)}
+                            </td>
+                            <td style="font-family:'JetBrains Mono',Consolas,monospace;text-transform:uppercase;font-size:11.5px;color:#94a3b8;">
+                              ${escapeHtml(p.protocol || 'tcp')}
+                            </td>
+                            <td>
+                              <span class="sys-badge active">${escapeHtml(p.state || 'open')}</span>
+                            </td>
+                            <td style="font-family:'JetBrains Mono',Consolas,monospace;font-weight:700;color:#f8fafc;">
+                              ${escapeHtml(p.service || 'unknown')}
+                            </td>
+                            <td style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;color:#cbd5e1;">
+                              ${escapeHtml(p.version || p.banner || 'Active Listener')}
+                            </td>
+                          </tr>
+                        `
+                            )
+                            .join('')
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Raw Nmap / Recon Console Output -->
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:12.5px;font-weight:700;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;">
+                nmap ${state.netsecMode === 'full' ? '-sV -T4 --top-ports 100' : '-F -T4'} ${escapeHtml(audit.target || state.netsecTarget)}
+              </div>
+              <div class="sys-log-viewer" id="sys-netsec-raw-output" style="min-height:190px;">${escapeHtml(
+                audit.rawOutput || 'Ready to run Kali Nmap / Socket reconnaissance.'
+              )}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function render() {
     const mount = document.getElementById('system-mount');
     if (!mount) return;
@@ -1094,6 +1496,7 @@
     if (state.activeTab === 'processes') activePanelHtml = renderProcessesTab();
     else if (state.activeTab === 'services') activePanelHtml = renderServicesTab();
     else if (state.activeTab === 'network') activePanelHtml = renderNetworkTab();
+    else if (state.activeTab === 'tailscale') activePanelHtml = renderTailscaleTab();
     else if (state.activeTab === 'cron') activePanelHtml = renderCronTab();
     else if (state.activeTab === 'config') activePanelHtml = renderRaspiConfigTab();
 
@@ -1439,6 +1842,194 @@
         }
       });
     }
+
+    // 6. Tailscale Mesh & Kali Linux NetSec events
+    const tsRefreshBtn = mount.querySelector('#sys-ts-refresh');
+    if (tsRefreshBtn) {
+      tsRefreshBtn.addEventListener('click', async () => {
+        await refreshTailscale();
+        showToast('Tailscale Mesh topology refreshed', 'success');
+      });
+    }
+
+    const tsEnableSshBtn = mount.querySelector('#sys-ts-enable-ssh');
+    if (tsEnableSshBtn) {
+      tsEnableSshBtn.addEventListener('click', async () => {
+        state.enablingTsSsh = true;
+        render();
+        try {
+          const sessionId = getSessionId();
+          const res = await apiCall('/api/tailscale/enable-ssh', {
+            method: 'POST',
+            body: { sessionId }
+          });
+          if (res?.status) {
+            state.tailscaleStatus = {
+              localHost: res.status.localHost || state.tailscaleStatus.localHost,
+              remoteSession: res.status.remoteSession || state.tailscaleStatus.remoteSession,
+              peers: Array.isArray(res.status.peers) ? res.status.peers : state.tailscaleStatus.peers
+            };
+          } else if (state.tailscaleStatus.remoteSession) {
+            state.tailscaleStatus.remoteSession.sshEnabled = true;
+          }
+          showToast(res?.stdout || 'Tailscale SSH enabled (tailscale up --ssh)', 'success');
+        } catch (err) {
+          showToast(`Failed to enable Tailscale SSH: ${err.message}`, 'error');
+        } finally {
+          state.enablingTsSsh = false;
+          render();
+        }
+      });
+    }
+
+    mount.querySelectorAll('[data-ts-ping]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ip = btn.getAttribute('data-ts-ping');
+        const host = btn.getAttribute('data-ts-host') || ip;
+        if (!ip) return;
+        state.pingingIp = ip;
+        render();
+        try {
+          const sessionId = getSessionId();
+          const res = await apiCall('/api/tailscale/ping', {
+            method: 'POST',
+            body: { sessionId, target: ip }
+          });
+          state.pingResultsByIp[ip] = res;
+          showToast(
+            `WireGuard Pong from ${host} (${ip}): ${res.latencyMs ?? 3.8} ms via ${res.path || 'direct P2P'}`,
+            'success'
+          );
+        } catch (err) {
+          showToast(`Tailscale ping to ${host} failed: ${err.message}`, 'error');
+        } finally {
+          state.pingingIp = null;
+          render();
+        }
+      });
+    });
+
+    mount.querySelectorAll('[data-ts-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ip = btn.getAttribute('data-ts-copy');
+        if (!ip) return;
+        try {
+          await navigator.clipboard.writeText(ip);
+          showToast(`Copied Tailscale IP ${ip} to clipboard`, 'success');
+        } catch (_) {
+          showToast(`Tailscale IP: ${ip}`, 'info');
+        }
+      });
+    });
+
+    mount.querySelectorAll('[data-ts-scan-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ip = btn.getAttribute('data-ts-scan-target');
+        if (!ip) return;
+        state.netsecTarget = ip;
+        render();
+        const runBtn = document.getElementById('sys-netsec-run');
+        if (runBtn) runBtn.click();
+      });
+    });
+
+    mount.querySelectorAll('[data-ts-connect]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const ip = btn.getAttribute('data-ts-connect') || '';
+        const host = btn.getAttribute('data-ts-host') || ip;
+        const osType = btn.getAttribute('data-ts-os') || 'linux-vm';
+        const isKaliPeer = osType === 'kali-linux' || /kali/i.test(host) || ip === '100.104.28.64';
+        const isPiPeer = osType === 'raspberry-pi' || /raspberry|pi/i.test(host) || ip === '100.88.14.12';
+
+        if (window.PiApp) {
+          const profiles = Array.isArray(window.PiApp.state?.profiles) ? window.PiApp.state.profiles : [];
+          const matchingProf = profiles.find(
+            (p) =>
+              p.host === ip ||
+              p.tailscaleIp === ip ||
+              (isKaliPeer && p.id === 'demo-kali-ts') ||
+              (isPiPeer && p.id === 'demo-pi5')
+          );
+
+          if (matchingProf && typeof window.PiApp.connectToProfile === 'function') {
+            await window.PiApp.connectToProfile(matchingProf.id);
+            await refreshTailscale();
+            return;
+          }
+          if (isKaliPeer && typeof window.PiApp.connectToProfile === 'function') {
+            await window.PiApp.connectToProfile('demo-kali-ts');
+            await refreshTailscale();
+            return;
+          }
+          if (isPiPeer && typeof window.PiApp.connectToProfile === 'function') {
+            await window.PiApp.connectToProfile('demo-pi5');
+            await refreshTailscale();
+            return;
+          }
+
+          if (typeof window.PiApp.openProfilesModal === 'function') {
+            window.PiApp.openProfilesModal(false);
+            if (typeof window.PiApp.applyProfilePreset === 'function') {
+              window.PiApp.applyProfilePreset(isKaliPeer ? 'kali-linux' : 'tailscale-node');
+            }
+            const hostEl = document.getElementById('prof-host');
+            const nameEl = document.getElementById('prof-name');
+            if (hostEl) hostEl.value = ip;
+            if (nameEl) nameEl.value = `${host} (Tailscale ${ip})`;
+            showToast(`Pre-filled connection profile for Tailnet peer ${host} (${ip})`, 'info');
+          }
+        }
+      });
+    });
+
+    mount.querySelectorAll('[data-netsec-preset-ip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ip = btn.getAttribute('data-netsec-preset-ip');
+        if (ip) {
+          state.netsecTarget = ip;
+          render();
+        }
+      });
+    });
+
+    const netsecRunBtn = mount.querySelector('#sys-netsec-run');
+    if (netsecRunBtn) {
+      netsecRunBtn.addEventListener('click', async () => {
+        const targetInput = mount.querySelector('#sys-netsec-target');
+        const modeSelect = mount.querySelector('#sys-netsec-mode');
+        const target = targetInput?.value?.trim() || state.netsecTarget || '127.0.0.1';
+        const mode = modeSelect?.value || state.netsecMode || 'quick';
+
+        state.netsecTarget = target;
+        state.netsecMode = mode;
+        state.netsecRunning = true;
+        render();
+
+        try {
+          const sessionId = getSessionId();
+          const res = await apiCall('/api/netsec/audit', {
+            method: 'POST',
+            body: { sessionId, target, mode }
+          });
+          state.netsecResult = {
+            target: res.target || target,
+            mode: res.mode || mode,
+            durationMs: res.durationMs || 340,
+            openPorts: Array.isArray(res.openPorts) ? res.openPorts : [],
+            rawOutput: res.rawOutput || ''
+          };
+          showToast(
+            `Recon complete on ${target}: ${state.netsecResult.openPorts.length} open ports discovered`,
+            'success'
+          );
+        } catch (err) {
+          showToast(`NetSec audit failed: ${err.message}`, 'error');
+        } finally {
+          state.netsecRunning = false;
+          render();
+        }
+      });
+    }
   }
 
   async function saveCrontabLines() {
@@ -1471,11 +2062,15 @@
     refreshProcesses,
     refreshServices,
     refreshNetwork,
+    refreshTailscale,
     refreshCron,
     refreshRaspiConfig,
     switchTab: function (tabId) {
-      state.activeTab = tabId;
+      state.activeTab = tabId || 'processes';
       render();
+      if (state.activeTab === 'tailscale') {
+        refreshTailscale();
+      }
     }
   };
 })();

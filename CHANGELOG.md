@@ -2,6 +2,24 @@
 
 All notable changes to **PiPulse Studio** are documented in this file.
 
+## [1.1.0] - 2026-11-27
+
+### Added
+- **Tailscale Mesh VPN (`100.x.y.z` / MagicDNS) Integration**:
+  - Automatic Tailnet peer discovery (`GET /api/tailscale/peers` and enhanced `GET /api/scan`) probing local Windows `tailscale status --json`, `100.64.0.0/10` CGNAT interfaces, and fallback Mesh Simulator nodes.
+  - Full Tailscale status & topology engine (`GET /api/tailscale/status`) reporting node Tailscale IPv4 (`100.x.y.z`), IPv6 (`fd7a:115c:a1e0::`), MagicDNS hostname (`*.tailnet.ts.net`), WireGuard Direct P2P vs. DERP relay path, and live `tailscale0` RX/TX counters.
+  - One-click **WireGuard Peer Ping** (`POST /api/tailscale/ping`) measuring direct P2P vs. DERP relay latency, and one-click **Enable Tailscale SSH** (`POST /api/tailscale/enable-ssh`, running `sudo tailscale up --ssh`).
+- **Kali Linux VM & Remote Linux VM Support (`osType: 'kali-linux' | 'linux-vm'`)**:
+  - Built-in **Kali Linux VM (Tailscale Mesh Simulator)** profile (`demo-kali-ts`, `kali@100.104.28.64`, `kali-vm.tailnet.ts.net`) running cleanly alongside the Raspberry Pi 5 simulator (`demo-pi5`, `pi@raspberrypi.local` / `100.88.14.12`) in concurrent multi-session mode.
+  - Authentic Kali Linux Rolling virtual filesystem (`/home/kali/recon`, `/etc/tailscale`, Nmap scan reports, target manifests) and interactive shell simulator supporting `tailscale status`, `tailscale ip`, `tailscale netcheck`, `tailscale ping`, `tailscale up --ssh`, `nmap`, `nikto`, `gobuster`, `hydra`, `msfconsole`, `searchsploit`, `tcpdump`, `ip`, `ss`, and `ufw`.
+  - **Kali Linux Port & Service Recon Scanner** (`POST /api/netsec/audit`) inside System Studio's new **🔗 Tailscale Mesh & Kali NetSec** tab for running Quick Top-Port and Service/Banner Nmap & socket audits across Tailnet or LAN targets.
+- **Studio UI Upgrades Across All Decks**:
+  - Header session badges and terminal banners indicating `🍓 Raspberry Pi` vs. `🐉 Kali Linux VM` and `🔗 Tailscale Mesh (100.x.y.z)` vs. `LAN` routing.
+  - New **Tailscale Mesh** and **Kali NetSec** categories in the Quick Command Deck (25+ built-in macros) and quick-send terminal pills (`tailscale status`, `tailscale netcheck`, `nmap -F 127.0.0.1`, `ip -br a`).
+  - Telemetry **Tailscale Mesh & Tunnel Status Card** plus **Virtual Hardware Emulation Mode** badge on the 40-Pin GPIO Header when connected to a Kali Linux or generic Linux VM.
+- **Expanded Automated Verification Suite**:
+  - Upgraded `tests/verify-all.js` from **28/28** to **34/34** end-to-end checks verifying Tailscale peer discovery, Kali Linux VM simulator sessions, Tailscale & Nmap CLI execution, ping/SSH enablement, and NetSec port auditing.
+
 ## [1.0.0] - 2026-11-27
 
 ### Added

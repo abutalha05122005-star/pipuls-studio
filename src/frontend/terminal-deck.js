@@ -43,8 +43,112 @@
     'Network',
     'GPIO',
     'Services',
+    'Tailscale Mesh',
+    'Kali & NetSec',
     'Custom'
   ];
+
+  // Built-in Tailscale Mesh & Kali NetSec macros (merged client-side when the backend
+  // snippet store does not already provide commands in these categories)
+  const BUILTIN_MESH_SNIPPETS = [
+    { id: 'ts-builtin-status', title: 'Tailscale Status', command: 'tailscale status', category: 'Tailscale Mesh', description: 'List all Tailnet peers, their 100.x.y.z IPs, OS and connection state.', sudo: false },
+    { id: 'ts-builtin-netcheck', title: 'Tailscale Netcheck', command: 'tailscale netcheck', category: 'Tailscale Mesh', description: 'Report UDP/NAT traversal, nearest DERP relay region and latency.', sudo: false },
+    { id: 'ts-builtin-ip', title: 'Tailscale IPs', command: 'tailscale ip -4 && tailscale ip -6', category: 'Tailscale Mesh', description: 'Show this node\'s Tailscale IPv4 (100.x.y.z) and IPv6 addresses.', sudo: false },
+    { id: 'ts-builtin-ping', title: 'Tailscale Ping Kali VM', command: 'tailscale ping -c 3 kali-vm', category: 'Tailscale Mesh', description: 'WireGuard-level ping showing direct P2P vs DERP relay path.', sudo: false },
+    { id: 'ts-builtin-ssh', title: 'Enable Tailscale SSH', command: 'tailscale up --ssh', category: 'Tailscale Mesh', description: 'Enable keyless Tailscale SSH on this node (Tailnet ACL auth).', sudo: true },
+    { id: 'ts-builtin-iface', title: 'tailscale0 Interface', command: 'ip -br a show tailscale0', category: 'Tailscale Mesh', description: 'Inspect the WireGuard tailscale0 tunnel interface.', sudo: false },
+    { id: 'kali-builtin-nmap-fast', title: 'Nmap Fast Scan (localhost)', command: 'nmap -F 127.0.0.1', category: 'Kali & NetSec', description: 'Scan the top 100 TCP ports on the local machine.', sudo: false },
+    { id: 'kali-builtin-nmap-sv', title: 'Nmap Service Versions', command: 'nmap -sV 127.0.0.1', category: 'Kali & NetSec', description: 'Probe open ports for service names and version banners.', sudo: false },
+    { id: 'kali-builtin-ss', title: 'Listening Sockets', command: 'ss -tulnp', category: 'Kali & NetSec', description: 'List all TCP/UDP listening sockets with owning processes.', sudo: true },
+    { id: 'kali-builtin-ipbr', title: 'Brief Interface Table', command: 'ip -br a', category: 'Kali & NetSec', description: 'Compact view of eth0, tun0, tailscale0 and other interfaces.', sudo: false },
+    { id: 'kali-builtin-whoami', title: 'Identity & Kernel', command: 'whoami && id && uname -a', category: 'Kali & NetSec', description: 'Confirm current user, groups and kernel build.', sudo: false },
+    { id: 'kali-builtin-release', title: 'Kali Release Info', command: 'cat /etc/os-release', category: 'Kali & NetSec', description: 'Show distribution name and rolling release version.', sudo: false }
+  ];
+
+  function mergeBuiltinSnippets(list) {
+    const base = Array.isArray(list) ? list.slice() : [];
+    const haveCats = new Set(base.map((s) => s && s.category));
+    const haveIds = new Set(base.map((s) => s && s.id));
+    BUILTIN_MESH_SNIPPETS.forEach((s) => {
+      if (!haveIds.has(s.id) && !haveCats.has(s.category + '::provided')) {
+        // Only inject a built-in when the backend has not already supplied the category
+        if (!haveCats.has(s.category) || base.some((b) => b && String(b.id || '').startsWith(s.id.split('-builtin-')[0] + '-builtin-'))) {
+          base.push({ ...s });
+        }
+      }
+    });
+    return base;
+  }
+
+  /**
+   * Resolve the active session's OS target (Raspberry Pi / Kali VM / Linux VM) and route (Tailscale / LAN)
+   */
+  function getSessionContext() {
+    const appState = (window.PiApp && window.PiApp.state) || {};
+    const s = appState.activeSession || {};
+    const t = appState.telemetry || {};
+    const sid = String(getSessionId() || '');
+    const host = String(s.host || '');
+    const ts = (t && t.tailscale) || {};
+    const osType =
+      s.osType ||
+      (s.systemInfo && s.systemInfo.osType) ||
+      t.osType ||
+      (s.username === 'kali' || /kali/i.test(sid) || /kali/i.test(host) || /kali/i.test(String(s.profileId || ''))
+        ? 'kali-linux'
+        : 'raspberry-pi');
+    const isTailscale = Boolean(
+      s.connectionVia === 'tailscale' ||
+        (s.systemInfo && s.systemInfo.connectionVia === 'tailscale') ||
+        (!s.connectionVia && t.connectionVia === 'tailscale') ||
+        host.startsWith('100.') ||
+        host.endsWith('.ts.net') ||
+        s.authType === 'tailscale-ssh'
+    );
+    const tailscaleIp =
+      s.tailscaleIp ||
+      (s.systemInfo && s.systemInfo.tailscaleIp) ||
+      ts.ip ||
+      (host.startsWith('100.') ? host : '');
+    const isKali = osType === 'kali-linux';
+    const isVm = osType === 'linux-vm';
+    return {
+      osType,
+      isKali,
+      isVm,
+      isTailscale,
+      tailscaleIp,
+      host,
+      username: s.username || (isKali ? 'kali' : 'pi'),
+      hostname: t.hostname || (isKali ? 'kali-vm' : isVm ? 'linux-vm' : 'raspberrypi'),
+      osLabel: isKali ? '🐉 Kali Linux VM' : isVm ? '🐧 Linux VM' : '🍓 Raspberry Pi',
+      routeLabel: isTailscale ? `🔗 Tailscale Mesh (${tailscaleIp || '100.x.y.z'})` : '🏠 LAN'
+    };
+  }
+
+  function shellPrompt() {
+    const ctx = getSessionContext();
+    return `\x1b[1;32m${ctx.username}@${ctx.hostname}\x1b[0m:\x1b[1;34m~\x1b[0m$ `;
+  }
+
+  function renderSessionBadgeHtml() {
+    const ctx = getSessionContext();
+    return `
+      <span class="piterm-sess-chip ${ctx.isKali ? 'kali' : ctx.isVm ? 'vm' : 'pi'}" title="Active shell target: ${escapeHtml(ctx.osType)}">${escapeHtml(ctx.osLabel)}</span>
+      <span class="piterm-sess-chip ${ctx.isTailscale ? 'ts' : 'lan'}" title="${ctx.isTailscale ? 'Routed over the Tailscale WireGuard mesh' : 'Routed over the local network'}">${escapeHtml(ctx.routeLabel)}</span>
+    `;
+  }
+
+  function updateSessionBadge() {
+    if (!state.mountContainer) return;
+    const el = state.mountContainer.querySelector('#piterm-session-badge');
+    if (!el) return;
+    const html = renderSessionBadgeHtml();
+    if (el.getAttribute('data-sig') !== html) {
+      el.setAttribute('data-sig', html);
+      el.innerHTML = html;
+    }
+  }
 
   const state = {
     initialized: false,
@@ -488,7 +592,8 @@
   async function refreshSnippets() {
     try {
       const res = await apiCall('/api/snippets');
-      const list = Array.isArray(res) ? res : res.snippets || [];
+      const rawList = Array.isArray(res) ? res : res.snippets || [];
+      const list = mergeBuiltinSnippets(rawList);
       state.snippets = list;
       if (window.PiApp && window.PiApp.state) {
         window.PiApp.state.snippets = list;
@@ -496,10 +601,12 @@
       renderDeckAreaOnly();
       return list;
     } catch (err) {
-      if (window.PiApp && window.PiApp.state && Array.isArray(window.PiApp.state.snippets)) {
-        state.snippets = window.PiApp.state.snippets;
-        renderDeckAreaOnly();
-      }
+      const fallback =
+        window.PiApp && window.PiApp.state && Array.isArray(window.PiApp.state.snippets)
+          ? window.PiApp.state.snippets
+          : [];
+      state.snippets = mergeBuiltinSnippets(fallback);
+      renderDeckAreaOnly();
       return state.snippets;
     }
   }
@@ -810,6 +917,64 @@
       .piterm-qpill.danger:hover {
         background: rgba(255, 42, 109, 0.16);
         border-color: #ff2a6d;
+      }
+      .piterm-qpill.ts {
+        color: #38bdf8;
+        border-color: rgba(59, 130, 246, 0.45);
+        background: rgba(59, 130, 246, 0.12);
+      }
+      .piterm-qpill.ts:hover {
+        background: rgba(59, 130, 246, 0.25);
+        border-color: #3b82f6;
+        color: #ffffff;
+      }
+      .piterm-qpill.kali {
+        color: #c084fc;
+        border-color: rgba(139, 92, 246, 0.45);
+        background: rgba(139, 92, 246, 0.12);
+      }
+      .piterm-qpill.kali:hover {
+        background: rgba(139, 92, 246, 0.25);
+        border-color: #8b5cf6;
+        color: #ffffff;
+      }
+      .piterm-sess-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        border: 1px solid #334155;
+        background: #111827;
+        color: #e2e8f0;
+        white-space: nowrap;
+      }
+      .piterm-sess-chip.pi {
+        background: rgba(255, 42, 109, 0.15);
+        border-color: rgba(255, 42, 109, 0.45);
+        color: #fda4af;
+      }
+      .piterm-sess-chip.kali {
+        background: rgba(139, 92, 246, 0.18);
+        border-color: rgba(139, 92, 246, 0.5);
+        color: #d8b4fe;
+      }
+      .piterm-sess-chip.vm {
+        background: rgba(16, 185, 129, 0.15);
+        border-color: rgba(16, 185, 129, 0.4);
+        color: #6ee7b7;
+      }
+      .piterm-sess-chip.ts {
+        background: rgba(6, 182, 212, 0.16);
+        border-color: rgba(6, 182, 212, 0.45);
+        color: #67e8f9;
+      }
+      .piterm-sess-chip.lan {
+        background: rgba(148, 163, 184, 0.14);
+        border-color: rgba(148, 163, 184, 0.35);
+        color: #cbd5e1;
       }
       /* Quick Command Deck (Right Pane in full mode) */
       .piterm-deck-body {
@@ -1232,6 +1397,9 @@
               <button type="button" class="piterm-btn" id="piterm-new-tab-btn" title="Open new SSH shell tab">+ New Shell</button>
             </div>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <div id="piterm-session-badge" style="display:inline-flex;align-items:center;gap:5px;margin-right:4px;">
+                ${renderSessionBadgeHtml()}
+              </div>
               <button type="button" class="piterm-btn" id="piterm-clear-btn" title="Clear terminal output">Clear</button>
               <button type="button" class="piterm-btn" id="piterm-reconnect-btn" title="Reconnect shell session">Reconnect</button>
               <button type="button" class="piterm-btn" id="piterm-copy-btn" title="Copy session transcript">Copy</button>
@@ -1252,7 +1420,7 @@
                 type="text"
                 id="piterm-cmd-input"
                 class="piterm-cmd-input"
-                placeholder="Type a Raspberry Pi command and press Enter (Up/Down for history)..."
+                placeholder="Type a Raspberry Pi or Kali Linux command and press Enter (Up/Down for history)..."
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -1263,6 +1431,10 @@
               <span class="piterm-pill-label">Quick Send:</span>
               <button type="button" class="piterm-qpill danger" data-qsend="CTRL_C">Ctrl+C</button>
               <button type="button" class="piterm-qpill" data-qsend="clear">clear</button>
+              <button type="button" class="piterm-qpill ts" data-qsend="tailscale status">tailscale status</button>
+              <button type="button" class="piterm-qpill ts" data-qsend="tailscale netcheck">tailscale netcheck</button>
+              <button type="button" class="piterm-qpill kali" data-qsend="nmap -F 127.0.0.1">nmap -F 127.0.0.1</button>
+              <button type="button" class="piterm-qpill kali" data-qsend="ip -br a">ip -br a</button>
               <button type="button" class="piterm-qpill" data-qsend="htop">htop</button>
               <button type="button" class="piterm-qpill" data-qsend="pinout">pinout</button>
               <button type="button" class="piterm-qpill" data-qsend="vcgencmd measure_temp">vcgencmd measure_temp</button>
@@ -1678,16 +1850,22 @@
     refreshSnippets();
     loadHistory();
 
+    window.addEventListener('pipulse:session-changed', () => {
+      updateSessionBadge();
+    });
+
     // Monitor WS readiness & session switches so tabs auto-open seamlessly
     state.wsCheckTimer = setInterval(() => {
+      updateSessionBadge();
       const currentSession = getSessionId();
       if (state.lastKnownSessionId && state.lastKnownSessionId !== currentSession) {
         state.lastKnownSessionId = currentSession;
+        const ctx = getSessionContext();
         state.tabs.forEach((t) => {
           t.openedOnServer = false;
           appendRawToTab(
             t,
-            `\r\n\x1b[36m[Switched active Raspberry Pi session -> ${currentSession}]\x1b[0m\r\n`
+            `\r\n\x1b[36m[Switched active session -> ${ctx.osLabel} (${currentSession}) via ${ctx.routeLabel}]\x1b[0m\r\n`
           );
           openTabOnServer(t);
         });

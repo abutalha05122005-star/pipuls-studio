@@ -27,13 +27,24 @@
     <div class="titlebar-center no-drag">
       <div class="connection-selector-group">
         <span id="connection-dot" class="status-dot connected" title="Connection Status"></span>
-        <select id="session-select" class="session-select" title="Switch Active Raspberry Pi Profile">
-          <option value="demo-pi5">Raspberry Pi 5 (Live Simulator)</option>
+        <select id="session-select" class="session-select" title="Switch Active Raspberry Pi or Kali Linux Tailscale Profile">
+          <option value="demo-pi5">🍓 Raspberry Pi 5 (Live Simulator)</option>
+          <option value="demo-kali-ts">🐉 Kali Linux VM (Tailscale Mesh Simulator)</option>
         </select>
-        <span id="connection-badge" class="connection-badge mode-demo" title="Active Host & Mode">
-          raspberrypi.local • SIMULATOR
+        <span id="connection-badge" class="connection-badge mode-demo" title="Active Host, OS & Transport Mode">
+          🍓 RPi • pi@raspberrypi.local • 🔗 TAILSCALE 100.88.14.12
         </span>
       </div>
+
+      <button id="btn-tailscale-mesh" class="tb-btn tb-btn-tailscale" title="Tailscale Mesh VPN Status & Kali NetSec Studio (Click to open)">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6">
+          <circle cx="3.5" cy="8" r="2"/>
+          <circle cx="12.5" cy="3.5" r="2"/>
+          <circle cx="12.5" cy="12.5" r="2"/>
+          <path d="M5.3 7.1l5.4-2.7M5.3 8.9l5.4 2.7M12.5 5.5v5"/>
+        </svg>
+        <span id="tailscale-mesh-pill-text">🔗 Tailnet 100.88.14.12</span>
+      </button>
 
       <div class="header-telemetry-cluster">
         <div id="header-cpu-pill" class="telemetry-pill" title="Raspberry Pi CPU Usage">
@@ -236,22 +247,22 @@
     </main>
   </div>
 
-  <!-- MODAL 1: Connection & Profile Manager + LAN Scanner -->
+  <!-- MODAL 1: Connection & Profile Manager + Tailscale Mesh & LAN Scanner -->
   <div id="profiles-modal" class="modal-backdrop hidden" aria-hidden="true">
     <div class="modal-dialog modal-xl">
       <div class="modal-header">
         <div class="modal-title-group">
-          <span class="modal-icon-badge">SSH</span>
+          <span class="modal-icon-badge">MESH / SSH</span>
           <div>
-            <h2>Raspberry Pi Connections &amp; LAN Discovery</h2>
-            <p class="modal-subtitle">Connect to a real Raspberry Pi over SSH/SFTP or use the built-in Raspberry Pi 5 Live Simulator</p>
+            <h2>Raspberry Pi, Kali Linux VM &amp; Tailscale Mesh Connections</h2>
+            <p class="modal-subtitle">Connect to a Raspberry Pi or Kali Linux VM over Tailscale Mesh VPN (100.x.y.z / MagicDNS), LAN SSH/SFTP, or Live Simulators</p>
           </div>
         </div>
         <button class="modal-close-btn" data-close-modal="profiles-modal" title="Close (Esc)">✕</button>
       </div>
 
       <div class="modal-body profiles-modal-grid">
-        <!-- Left Column: Saved Profiles + LAN Scanner -->
+        <!-- Left Column: Saved Profiles + LAN & Tailscale Mesh Discovery Scanner -->
         <div class="profiles-left-col">
           <div class="panel-section">
             <div class="section-header-row">
@@ -261,32 +272,36 @@
             <div id="profiles-list-container" class="profiles-list"></div>
           </div>
 
-          <!-- Integrated LAN Raspberry Pi Scanner -->
+          <!-- Integrated LAN Raspberry Pi & Tailscale Mesh Peer Scanner -->
           <div class="panel-section lan-scanner-section">
             <div class="section-header-row">
               <div>
-                <h3>Windows LAN Raspberry Pi Scanner</h3>
-                <p class="section-hint">Probes ARP MAC OUIs, mDNS (<code>raspberrypi.local</code>), and TCP Port 22 SSH banners</p>
+                <h3>Tailscale Mesh &amp; Windows LAN Discovery</h3>
+                <p class="section-hint">Probes Tailscale Mesh peers (<code>100.x.y.z</code> / <code>.ts.net</code>), Kali Linux VMs, ARP MAC OUIs, and SSH Port 22</p>
               </div>
               <button id="btn-run-lan-scan" class="btn btn-sm btn-accent">
                 <span id="lan-scan-spinner" class="spinner-inline hidden"></span>
-                <span>Scan Network Now</span>
+                <span>Scan Tailscale &amp; LAN</span>
               </button>
+            </div>
+            <div id="discovery-tailscale-banner" class="discovery-ts-banner">
+              <span class="badge badge-tailscale">🔗 TAILSCALE MESH</span>
+              <span id="discovery-ts-summary">Ready to discover local LAN Raspberry Pis and Tailnet 100.x.y.z / MagicDNS peers</span>
             </div>
             <div class="table-scroll-wrap lan-results-wrap">
               <table class="data-table lan-table">
                 <thead>
                   <tr>
-                    <th>IP / Host</th>
-                    <th>Hostname</th>
-                    <th>MAC / Vendor</th>
-                    <th>SSH Port 22</th>
-                    <th>Action</th>
+                    <th>IP / Tailnet Host</th>
+                    <th>Hostname &amp; Role</th>
+                    <th>Transport / Relay</th>
+                    <th>SSH Status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="lan-scan-tbody">
                   <tr>
-                    <td colspan="5" class="empty-cell">Click "Scan Network Now" to discover Raspberry Pi devices on your local network.</td>
+                    <td colspan="5" class="empty-cell">Click "Scan Tailscale &amp; LAN" to discover Raspberry Pis, Kali Linux VMs, and Tailscale Mesh nodes.</td>
                   </tr>
                 </tbody>
               </table>
@@ -302,17 +317,48 @@
               <span id="profile-form-mode-pill" class="badge badge-cyan">Ready</span>
             </div>
 
+            <!-- Quick Preset Buttons -->
+            <div class="profile-presets-bar" role="group" aria-label="Quick Profile Presets">
+              <button type="button" id="btn-preset-rpi" class="preset-chip active" data-profile-preset="raspberry-pi" title="Pre-fill Raspberry Pi OS defaults (user: pi, LAN/SSH)">
+                🍓 Raspberry Pi (LAN/SSH)
+              </button>
+              <button type="button" id="btn-preset-kali" class="preset-chip preset-chip-kali" data-profile-preset="kali-linux" title="Pre-fill Kali Linux VM defaults over Tailscale Mesh (user: kali, 100.x.y.z)">
+                🐉 Kali Linux VM (Tailscale)
+              </button>
+              <button type="button" id="btn-preset-tailscale" class="preset-chip preset-chip-tailscale" data-profile-preset="tailscale-node" title="Pre-fill Tailscale Mesh VPN Node defaults (100.x.y.z / MagicDNS)">
+                🌐 Tailscale Mesh Node (100.x.y.z)
+              </button>
+            </div>
+
             <input type="hidden" id="prof-id" value="" />
 
             <div class="form-row">
               <label for="prof-name">Profile Name</label>
-              <input type="text" id="prof-name" class="form-input" placeholder="e.g. Lab Raspberry Pi 5" required />
+              <input type="text" id="prof-name" class="form-input" placeholder="e.g. Kali Linux VM (Tailscale) or Lab Pi 5" required />
             </div>
 
             <div class="form-grid-2">
               <div class="form-row">
-                <label for="prof-host">Host / IP Address</label>
-                <input type="text" id="prof-host" class="form-input mono" placeholder="192.168.1.100 or raspberrypi.local" required />
+                <label for="profile-os-type">OS / Target Profile</label>
+                <select id="profile-os-type" class="form-select">
+                  <option value="raspberry-pi">🍓 Raspberry Pi (RPi OS)</option>
+                  <option value="kali-linux">🐉 Kali Linux VM / NetSec</option>
+                  <option value="linux-vm">🐧 Linux VM / Ubuntu / Debian</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="profile-conn-via">Connection Transport</label>
+                <select id="profile-conn-via" class="form-select">
+                  <option value="lan">Local Network (LAN / Direct IP)</option>
+                  <option value="tailscale">Tailscale Mesh VPN (100.x.y.z / MagicDNS)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="prof-host">Host / Tailscale IP (100.x.y.z / MagicDNS)</label>
+                <input type="text" id="prof-host" class="form-input mono" placeholder="100.104.28.64, kali-vm.tailnet.ts.net, or 192.168.1.100" required />
               </div>
               <div class="form-row">
                 <label for="prof-port">SSH Port</label>
@@ -323,21 +369,29 @@
             <div class="form-grid-2">
               <div class="form-row">
                 <label for="prof-username">Username</label>
-                <input type="text" id="prof-username" class="form-input mono" value="pi" placeholder="pi" required />
+                <input type="text" id="prof-username" class="form-input mono" value="pi" placeholder="pi or kali" required />
               </div>
               <div class="form-row">
-                <label for="prof-auth-type">Authentication Mode</label>
-                <select id="prof-auth-type" class="form-select">
+                <label for="profile-auth-type">Authentication Mode</label>
+                <select id="profile-auth-type" data-legacy-id="prof-auth-type" class="form-select">
                   <option value="password">Password (SSH)</option>
+                  <option value="tailscale-ssh">Tailscale SSH (Keyless Tailnet Auth)</option>
                   <option value="key">SSH Private Key (.pem / id_ed25519)</option>
-                  <option value="demo">Demo Simulator (Virtual Pi 5)</option>
+                  <option value="demo">Live Simulator (Demo)</option>
                 </select>
               </div>
             </div>
 
+            <div class="form-row hidden" id="prof-tailscale-ssh-group">
+              <div class="tailscale-ssh-hint-box">
+                <span class="badge badge-tailscale">🔗 KEYLESS TAILNET AUTH</span>
+                <p>Authenticates directly over your encrypted Tailscale WireGuard tunnel (<code>sudo tailscale up --ssh</code>). Optional fallback password below if standard sshd prompts:</p>
+              </div>
+            </div>
+
             <div class="form-row" id="prof-password-group">
-              <label for="prof-password">SSH Password</label>
-              <input type="password" id="prof-password" class="form-input mono" placeholder="Enter Raspberry Pi SSH password" />
+              <label for="prof-password" id="prof-password-label">SSH Password</label>
+              <input type="password" id="prof-password" class="form-input mono" placeholder="Enter SSH password (or leave blank for Tailscale SSH)" />
             </div>
 
             <div class="form-row hidden" id="prof-key-group">
@@ -353,7 +407,7 @@
             <div class="form-grid-2">
               <div class="form-row">
                 <label for="prof-remote-path">Default Remote Directory</label>
-                <input type="text" id="prof-remote-path" class="form-input mono" value="/home/pi" placeholder="/home/pi" />
+                <input type="text" id="prof-remote-path" class="form-input mono" value="/home/pi" placeholder="/home/pi or /home/kali" />
               </div>
               <div class="form-row">
                 <label for="prof-color">Accent Badge Color</label>

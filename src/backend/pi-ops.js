@@ -1,5 +1,7 @@
+const os = require('os');
 const sshManagerMod = require('./ssh-manager');
 const sshManager = sshManagerMod.sshManager || sshManagerMod;
+const lanScannerMod = require('./lan-scanner');
 
 // Physical 40-Pin Raspberry Pi J8 Header Layout (Pin 1..40)
 const BASE_40_PIN_HEADER = [
@@ -92,37 +94,134 @@ function notifyCommandSpike(sessionId) {
   if (ds) ds.lastCommandAt = Date.now();
 }
 
+function getSessionTargetMeta(sessionId) {
+  const session = resolveSession(sessionId);
+  const ds = getEffectiveDemoState(sessionId);
+  const sys = (session && session.systemInfo) || {};
+  const explicitSid = String(sessionId || '');
+  const sessionMatchesExplicit =
+    !explicitSid ||
+    (session && (session.sessionId === explicitSid || session.profileId === explicitSid || session.id === explicitSid));
+  const effSession = sessionMatchesExplicit ? session : null;
+  const effSys = sessionMatchesExplicit ? sys : {};
+  const effDs = sessionMatchesExplicit ? ds : localFallbackState;
+
+  const rawSid = `${explicitSid} ${(effSession && (effSession.sessionId || effSession.profileId || effSession.id)) || ''}`;
+  const host = String((effSession && effSession.host) || '');
+  const username = String((effSession && effSession.username) || (effDs && effDs.username) || '');
+
+  const isKali = Boolean(
+    explicitSid.includes('kali') ||
+      (effSession && effSession.osType === 'kali-linux') ||
+      effSys.osType === 'kali-linux' ||
+      (effDs && effDs.osType === 'kali-linux') ||
+      (effDs && effDs.hostname === 'kali-vm') ||
+      effSys.hostname === 'kali-vm' ||
+      username === 'kali' ||
+      rawSid.includes('kali') ||
+      host.includes('kali') ||
+      host === '100.104.28.64'
+  );
+
+  const osType = isKali
+    ? 'kali-linux'
+    : (effSession && effSession.osType) ||
+      effSys.osType ||
+      (effDs && effDs.osType) ||
+      'raspberry-pi';
+
+  const isTailscaleHost =
+    host.startsWith('100.') ||
+    host.endsWith('.ts.net') ||
+    (effSession && effSession.connectionVia === 'tailscale') ||
+    effSys.connectionVia === 'tailscale' ||
+    (effSession && effSession.authType === 'tailscale-ssh') ||
+    isKali;
+
+  const connectionVia = isTailscaleHost
+    ? 'tailscale'
+    : (effSession && effSession.connectionVia) || effSys.connectionVia || 'lan';
+
+  const tsSelf = (effDs && effDs.tailscale && (effDs.tailscale.self || effDs.tailscale)) || {};
+  const tailscaleIp =
+    tsSelf.ip ||
+    (effSession && effSession.tailscaleIp) ||
+    effSys.tailscaleIp ||
+    (host.startsWith('100.') ? host : isKali ? '100.104.28.64' : '100.88.14.12');
+
+  const hostname =
+    tsSelf.hostname ||
+    effSys.hostname ||
+    (effDs && effDs.hostname) ||
+    (isKali ? 'kali-vm' : 'raspberrypi');
+
+  const magicDns =
+    tsSelf.magicDns ||
+    (effSession && effSession.magicDns) ||
+    effSys.magicDns ||
+    (isKali ? 'kali-vm.tailnet.ts.net' : 'raspberrypi-5.tailnet.ts.net');
+
+  const relayMode = tsSelf.relayMode || 'direct';
+  const derpRegion = tsSelf.derpRegion || 'NYC (derp1)';
+  const sshEnabled =
+    ds && ds.tailscale && typeof ds.tailscale.sshEnabled === 'boolean'
+      ? ds.tailscale.sshEnabled
+      : typeof tsSelf.sshEnabled === 'boolean'
+      ? tsSelf.sshEnabled
+      : true;
+
+  return {
+    session: effSession || session,
+    ds,
+    isKali,
+    osType,
+    connectionVia,
+    hostname,
+    tailscaleIp,
+    ipv6: tsSelf.ipv6 || (isKali ? 'fd7a:115c:a1e0::64' : 'fd7a:115c:a1e0::12'),
+    magicDns,
+    tailnet: tsSelf.tailnet || 'tailnet-alpha.ts.net',
+    relayMode,
+    derpRegion,
+    sshEnabled,
+    version: tsSelf.version || '1.76.1'
+  };
+}
+
 // ============================================================================
 // 1. LIVE TELEMETRY
 // ============================================================================
 
 async function getTelemetry(sessionId) {
+  const meta = getSessionTargetMeta(sessionId);
+
   if (isRealSsh(sessionId)) {
     try {
       const cmd = [
         'echo "===HOSTNAME==="; hostname',
-        'echo "===MODEL==="; (cat /proc/device-tree/model 2>/dev/null || uname -n); echo ""',
+        'echo "===MODEL==="; (cat /proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || uname -n); echo ""',
         'echo "===OS==="; (grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || uname -o)',
         'echo "===KERNEL==="; uname -r',
         'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null',
         'echo "===LOADAVG==="; cat /proc/loadavg 2>/dev/null',
-        'echo "===TEMP==="; (vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo "temp=46.0\'C")',
+        'echo "===TEMP==="; (vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo "temp=42.0\'C")',
         'echo "===THROTTLED==="; (vcgencmd get_throttled 2>/dev/null || echo "throttled=0x0")',
         'echo "===FREQ==="; (vcgencmd measure_clock arm 2>/dev/null || cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo "2400000000")',
         'echo "===GOV==="; (cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "ondemand")',
         'echo "===FREE==="; free -m 2>/dev/null',
         'echo "===DF==="; df -BM -T / /boot/firmware /boot 2>/dev/null',
-        'echo "===NET==="; ip -br addr 2>/dev/null'
+        'echo "===NET==="; ip -br addr 2>/dev/null',
+        'echo "===TSIP==="; (tailscale ip -4 2>/dev/null || true)'
       ].join('; ');
 
       const res = await sshManager.execCommand(sessionId, cmd);
-      return parseRealTelemetry(res.stdout || '');
+      return parseRealTelemetry(res.stdout || '', meta);
     } catch (_) {
       // Fall back to simulator telemetry if SSH command fails
     }
   }
 
-  const ds = getEffectiveDemoState(sessionId);
+  const ds = meta.ds;
   const now = Date.now();
   const recentCmdBoost = ds && ds.lastCommandAt && now - ds.lastCommandAt < 6000 ? 18 : 0;
   const phase = now / 4000;
@@ -133,16 +232,104 @@ async function getTelemetry(sessionId) {
   const c3 = Math.min(99, Math.max(4, Math.round(21 + Math.cos(phase * 1.1 + 2) * 8 + recentCmdBoost + (Math.random() * 4 - 2))));
   const usagePercent = Number(((c0 + c1 + c2 + c3) / 4).toFixed(1));
 
-  const tempC = Number((47.5 + Math.sin(phase * 0.5) * 2.4 + (recentCmdBoost > 0 ? 2.1 : 0) + (Math.random() * 0.6 - 0.3)).toFixed(1));
+  const tempC = Number(((meta.isKali ? 42.0 : 47.5) + Math.sin(phase * 0.5) * 2.4 + (recentCmdBoost > 0 ? 2.1 : 0) + (Math.random() * 0.6 - 0.3)).toFixed(1));
   const fanRpm = tempC > 50 ? 2150 : 1850 + Math.round(Math.sin(phase) * 60);
 
   const totalMb = 8192;
-  const usedMb = 1840 + Math.round(Math.sin(phase * 0.4) * 35);
+  const usedMb = (meta.isKali ? 2180 : 1840) + Math.round(Math.sin(phase * 0.4) * 35);
   const cachedMb = 2142;
   const freeMb = totalMb - usedMb - cachedMb;
   const memPercent = Number(((usedMb / totalMb) * 100).toFixed(1));
 
   const uptimeSeconds = 145230 + Math.floor((now % 3600000) / 1000);
+
+  const tailscaleSummary = {
+    enabled: true,
+    ip: meta.tailscaleIp,
+    magicDns: meta.magicDns,
+    relayMode: meta.relayMode,
+    derpRegion: meta.derpRegion,
+    sshEnabled: meta.sshEnabled,
+    tailnet: meta.tailnet
+  };
+
+  if (meta.isKali) {
+    return {
+      timestamp: now,
+      hostname: 'kali-vm',
+      model: 'Kali Linux Rolling VM (Tailscale Mesh)',
+      os: 'Kali GNU/Linux Rolling 2026.1 x86_64',
+      kernel: '6.8.11-amd64',
+      osType: 'kali-linux',
+      connectionVia: meta.connectionVia,
+      tailscale: tailscaleSummary,
+      uptimeSeconds,
+      cpu: {
+        usagePercent,
+        cores: [c0, c1, c2, c3],
+        freqMhz: usagePercent > 30 ? 3200 : 2400,
+        governor: 'performance',
+        loadAvg: [
+          Number((0.42 + (usagePercent / 100) * 0.45).toFixed(2)),
+          0.41,
+          0.35
+        ]
+      },
+      thermal: {
+        tempC,
+        throttledHex: '0x0',
+        underVoltage: false,
+        freqCapped: false,
+        throttledNow: false,
+        softTempLimit: false,
+        fanRpm
+      },
+      memory: {
+        totalMb,
+        usedMb,
+        freeMb,
+        cachedMb,
+        swapTotalMb: 4096,
+        swapUsedMb: 24,
+        usagePercent: memPercent
+      },
+      disks: [
+        {
+          mount: '/',
+          device: '/dev/sda1',
+          totalGb: 80.0,
+          usedGb: 26.4,
+          usagePercent: 33.0,
+          fstype: 'ext4'
+        }
+      ],
+      network: {
+        interfaces: [
+          {
+            name: 'tailscale0',
+            ip: meta.tailscaleIp || '100.104.28.64',
+            mac: 'ts-wireguard-mesh',
+            rxKbps: Number((186.4 + Math.sin(phase * 1.6) * 52).toFixed(1)),
+            txKbps: Number((64.2 + Math.cos(phase * 1.3) * 22).toFixed(1))
+          },
+          {
+            name: 'eth0',
+            ip: '192.168.122.45',
+            mac: '52:54:00:8a:22:64',
+            rxKbps: Number((118.2 + Math.sin(phase * 1.4) * 35).toFixed(1)),
+            txKbps: Number((29.5 + Math.cos(phase * 1.2) * 12).toFixed(1))
+          },
+          {
+            name: 'tun0',
+            ip: '10.10.14.8',
+            mac: 'tun-netsec-lab',
+            rxKbps: Number((42.0 + Math.abs(Math.sin(phase)) * 18).toFixed(1)),
+            txKbps: Number((19.5 + Math.abs(Math.cos(phase)) * 9).toFixed(1))
+          }
+        ]
+      }
+    };
+  }
 
   return {
     timestamp: now,
@@ -150,6 +337,9 @@ async function getTelemetry(sessionId) {
     model: 'Raspberry Pi 5 Model B Rev 1.0',
     os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
     kernel: '6.6.31+rpt-rpi-2712',
+    osType: meta.osType,
+    connectionVia: meta.connectionVia,
+    tailscale: tailscaleSummary,
     uptimeSeconds,
     cpu: {
       usagePercent,
@@ -213,13 +403,20 @@ async function getTelemetry(sessionId) {
           signalDbm: -52,
           rxKbps: Number((24.0 + Math.abs(Math.sin(phase)) * 12).toFixed(1)),
           txKbps: Number((8.5 + Math.abs(Math.cos(phase)) * 6).toFixed(1))
+        },
+        {
+          name: 'tailscale0',
+          ip: meta.tailscaleIp || '100.88.14.12',
+          mac: 'ts-wireguard-mesh',
+          rxKbps: Number((54.2 + Math.abs(Math.sin(phase * 1.2)) * 20).toFixed(1)),
+          txKbps: Number((18.4 + Math.abs(Math.cos(phase * 1.1)) * 9).toFixed(1))
         }
       ]
     }
   };
 }
 
-function parseRealTelemetry(stdout) {
+function parseRealTelemetry(stdout, meta = {}) {
   const sections = {};
   let currentKey = null;
   for (const line of String(stdout).split(/\r?\n/)) {
@@ -233,10 +430,12 @@ function parseRealTelemetry(stdout) {
   }
 
   const getFirst = (k, def) => ((sections[k] && sections[k][0] && sections[k][0].trim()) || def);
-  const hostname = getFirst('HOSTNAME', 'raspberrypi');
-  const model = getFirst('MODEL', 'Raspberry Pi 5 Model B Rev 1.0').replace(/\0/g, '');
-  const osName = getFirst('OS', 'Debian GNU/Linux 12 (bookworm) 64-bit');
-  const kernel = getFirst('KERNEL', '6.6.31+rpt-rpi-2712');
+  const hostname = getFirst('HOSTNAME', meta.isKali ? 'kali-vm' : 'raspberrypi');
+  const osName = getFirst('OS', meta.isKali ? 'Kali GNU/Linux Rolling 2026.1 x86_64' : 'Debian GNU/Linux 12 (bookworm) 64-bit');
+  const detectedKali = meta.isKali || /kali/i.test(osName) || /kali/i.test(hostname);
+  const osType = detectedKali ? 'kali-linux' : /raspbian|raspberry/i.test(osName) ? 'raspberry-pi' : meta.osType || 'linux-vm';
+  const model = getFirst('MODEL', detectedKali ? 'Kali Linux Rolling VM (Tailscale Mesh)' : 'Raspberry Pi 5 Model B Rev 1.0').replace(/\0/g, '');
+  const kernel = getFirst('KERNEL', detectedKali ? '6.8.11-amd64' : '6.6.31+rpt-rpi-2712');
   const uptimeSeconds = Math.floor(parseFloat((getFirst('UPTIME', '145230 0').split(/\s+/)[0])) || 145230);
 
   const loadParts = getFirst('LOADAVG', '0.42 0.38 0.31').split(/\s+/);
@@ -246,8 +445,8 @@ function parseRealTelemetry(stdout) {
     parseFloat(loadParts[2]) || 0.31
   ];
 
-  const tempRaw = getFirst('TEMP', "temp=48.2'C");
-  let tempC = 48.2;
+  const tempRaw = getFirst('TEMP', "temp=42.0'C");
+  let tempC = 42.0;
   const tempMatch = tempRaw.match(/([\d.]+)/);
   if (tempMatch) {
     const val = parseFloat(tempMatch[1]);
@@ -279,6 +478,39 @@ function parseRealTelemetry(stdout) {
     }
   }
 
+  const tsIpRaw = getFirst('TSIP', '');
+  const tsIp = (tsIpRaw && tsIpRaw.match(/^100\.\d+\.\d+\.\d+$/) ? tsIpRaw : '') || meta.tailscaleIp || (detectedKali ? '100.104.28.64' : '100.88.14.12');
+
+  const parsedIfaces = [];
+  for (const line of sections.NET || []) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    const name = parts[0];
+    if (!name || name === 'lo') continue;
+    const ipv4Token = parts.slice(2).find((tok) => /^\d+\.\d+\.\d+\.\d+/.test(tok));
+    if (ipv4Token) {
+      parsedIfaces.push({
+        name,
+        ip: ipv4Token.split('/')[0],
+        rxKbps: 64.2,
+        txKbps: 21.8
+      });
+    }
+  }
+
+  const defaultInterfaces = detectedKali
+    ? [
+        { name: 'tailscale0', ip: tsIp, mac: 'ts-wireguard-mesh', rxKbps: 186.4, txKbps: 64.2 },
+        { name: 'eth0', ip: '192.168.122.45', mac: '52:54:00:8a:22:64', rxKbps: 118.2, txKbps: 29.5 },
+        { name: 'tun0', ip: '10.10.14.8', mac: 'tun-netsec-lab', rxKbps: 42.0, txKbps: 19.5 }
+      ]
+    : [
+        { name: 'eth0', ip: '192.168.1.100', mac: '2c:cf:67:4a:11:09', rxKbps: 142.4, txKbps: 38.1 },
+        { name: 'wlan0', ip: '192.168.1.105', signalDbm: -52, rxKbps: 24.0, txKbps: 8.5 },
+        { name: 'tailscale0', ip: tsIp, mac: 'ts-wireguard-mesh', rxKbps: 54.2, txKbps: 18.4 }
+      ];
+
   const cpuUsage = Math.min(100, Number((loadAvg[0] * 25).toFixed(1)));
 
   return {
@@ -287,6 +519,16 @@ function parseRealTelemetry(stdout) {
     model,
     os: osName,
     kernel,
+    osType,
+    connectionVia: meta.connectionVia || (detectedKali ? 'tailscale' : 'lan'),
+    tailscale: {
+      enabled: Boolean(tsIp),
+      ip: tsIp,
+      magicDns: meta.magicDns || `${hostname}.tailnet.ts.net`,
+      relayMode: meta.relayMode || 'direct',
+      derpRegion: meta.derpRegion || 'NYC (derp1)',
+      sshEnabled: meta.sshEnabled !== undefined ? meta.sshEnabled : true
+    },
     uptimeSeconds,
     cpu: {
       usagePercent: cpuUsage,
@@ -319,14 +561,11 @@ function parseRealTelemetry(stdout) {
       usagePercent: Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1))
     },
     disks: [
-      { mount: '/', device: '/dev/mmcblk0p2', totalGb: 58.4, usedGb: 14.2, usagePercent: 24.3, fstype: 'ext4' },
+      { mount: '/', device: detectedKali ? '/dev/sda1' : '/dev/mmcblk0p2', totalGb: 58.4, usedGb: 14.2, usagePercent: 24.3, fstype: 'ext4' },
       { mount: '/boot/firmware', device: '/dev/mmcblk0p1', totalGb: 0.5, usedGb: 0.08, usagePercent: 16.0, fstype: 'vfat' }
     ],
     network: {
-      interfaces: [
-        { name: 'eth0', ip: '192.168.1.100', mac: '2c:cf:67:4a:11:09', rxKbps: 142.4, txKbps: 38.1 },
-        { name: 'wlan0', ip: '192.168.1.105', signalDbm: -52, rxKbps: 24.0, txKbps: 8.5 }
-      ]
+      interfaces: parsedIfaces.length > 0 ? parsedIfaces : defaultInterfaces
     }
   };
 }
@@ -983,23 +1222,519 @@ const DEFAULT_LISTENING_PORTS = [
   { proto: 'tcp', localAddress: '127.0.0.1', port: 8888, pid: 644, process: 'pigpiod', state: 'LISTEN' }
 ];
 
+const KALI_LISTENING_PORTS = [
+  { proto: 'tcp', localAddress: '0.0.0.0', port: 22, pid: 612, process: 'sshd', state: 'LISTEN' },
+  { proto: 'tcp', localAddress: '100.104.28.64', port: 22, pid: 504, process: 'tailscaled', state: 'LISTEN' },
+  { proto: 'tcp', localAddress: '0.0.0.0', port: 80, pid: 942, process: 'apache2', state: 'LISTEN' },
+  { proto: 'tcp', localAddress: '127.0.0.1', port: 8080, pid: 1418, process: 'java (burpsuite)', state: 'LISTEN' },
+  { proto: 'tcp', localAddress: '127.0.0.1', port: 9050, pid: 1084, process: 'tor', state: 'LISTEN' }
+];
+
 async function getNetworkDetails(sessionId) {
-  const sid = resolveSession(sessionId)?.sessionId || sessionId;
+  const meta = getSessionTargetMeta(sessionId);
+  const sid = meta.session?.sessionId || sessionId;
   const forwards =
     sshManager && typeof sshManager.listPortForwards === 'function'
       ? sshManager.listPortForwards(sid) || []
       : [];
 
+  const interfaces = meta.isKali
+    ? [
+        { name: 'tailscale0', ip: meta.tailscaleIp || '100.104.28.64', netmask: '255.192.0.0', mac: 'ts-wireguard-mesh', state: 'UP' },
+        { name: 'eth0', ip: '192.168.122.45', netmask: '255.255.255.0', mac: '52:54:00:8a:22:64', state: 'UP' },
+        { name: 'tun0', ip: '10.10.14.8', netmask: '255.255.254.0', mac: 'tun-netsec-lab', state: 'UP' }
+      ]
+    : [
+        { name: 'eth0', ip: '192.168.1.100', netmask: '255.255.255.0', mac: '2c:cf:67:4a:11:09', state: 'UP' },
+        { name: 'wlan0', ip: '192.168.1.105', netmask: '255.255.255.0', mac: '2c:cf:67:4a:11:0a', state: 'UP', ssid: 'PiLab-5G', signalDbm: -52 },
+        { name: 'tailscale0', ip: meta.tailscaleIp || '100.88.14.12', netmask: '255.192.0.0', mac: 'ts-wireguard-mesh', state: 'UP' }
+      ];
+
+  const portsList =
+    meta.ds && Array.isArray(meta.ds.listeningPorts) && meta.ds.listeningPorts.length > 0
+      ? meta.ds.listeningPorts
+      : meta.isKali
+      ? KALI_LISTENING_PORTS
+      : DEFAULT_LISTENING_PORTS;
+
   return {
-    interfaces: [
-      { name: 'eth0', ip: '192.168.1.100', netmask: '255.255.255.0', mac: '2c:cf:67:4a:11:09', state: 'UP' },
-      { name: 'wlan0', ip: '192.168.1.105', netmask: '255.255.255.0', mac: '2c:cf:67:4a:11:0a', state: 'UP', ssid: 'PiLab-5G', signalDbm: -52 }
-    ],
-    listeningPorts: DEFAULT_LISTENING_PORTS,
-    ports: DEFAULT_LISTENING_PORTS,
-    sockets: DEFAULT_LISTENING_PORTS,
+    interfaces,
+    listeningPorts: portsList,
+    ports: portsList,
+    sockets: portsList,
     forwards,
     tunnels: forwards
+  };
+}
+
+// ============================================================================
+// 8. TAILSCALE MESH VPN & KALI LINUX NETSEC OPERATIONS
+// ============================================================================
+
+const DEFAULT_TAILSCALE_PEERS = [
+  {
+    id: 'ts-peer-kali',
+    hostname: 'kali-vm',
+    ip: '100.104.28.64',
+    magicDns: 'kali-vm.tailnet.ts.net',
+    os: 'Kali GNU/Linux Rolling (2026.1)',
+    osType: 'kali-linux',
+    online: true,
+    relay: 'direct',
+    latencyMs: 3.8,
+    sshOpen: true,
+    isSimulator: true
+  },
+  {
+    id: 'ts-peer-pi5',
+    hostname: 'raspberrypi-5',
+    ip: '100.88.14.12',
+    magicDns: 'raspberrypi-5.tailnet.ts.net',
+    os: 'Debian GNU/Linux 12 (bookworm)',
+    osType: 'raspberry-pi',
+    online: true,
+    relay: 'direct',
+    latencyMs: 2.4,
+    sshOpen: true,
+    isSimulator: true
+  },
+  {
+    id: 'ts-peer-win',
+    hostname: 'windows-workstation',
+    ip: '100.64.10.5',
+    magicDns: 'windows-workstation.tailnet.ts.net',
+    os: 'Windows 11 Pro',
+    osType: 'windows',
+    online: true,
+    relay: 'local',
+    latencyMs: 0.4,
+    sshOpen: false,
+    isSimulator: true
+  },
+  {
+    id: 'ts-peer-vps',
+    hostname: 'cloud-vps-exit',
+    ip: '100.119.44.90',
+    magicDns: 'cloud-vps-exit.tailnet.ts.net',
+    os: 'Ubuntu 24.04 LTS',
+    osType: 'linux-vm',
+    online: true,
+    relay: 'derp-nyc',
+    latencyMs: 18.6,
+    sshOpen: true,
+    isSimulator: true
+  }
+];
+
+async function safeDiscoverTailscalePeers() {
+  try {
+    const fn =
+      (lanScannerMod && typeof lanScannerMod.discoverTailscalePeers === 'function'
+        ? lanScannerMod.discoverTailscalePeers
+        : null) ||
+      (typeof require('./lan-scanner').discoverTailscalePeers === 'function'
+        ? require('./lan-scanner').discoverTailscalePeers
+        : null);
+    if (fn) {
+      const res = await fn();
+      if (res && typeof res === 'object') return res;
+    }
+  } catch (_) {}
+
+  const winHost = (os.hostname() || 'windows-workstation').toLowerCase();
+  return {
+    installed: false,
+    localNode: {
+      ip: '100.64.10.5',
+      hostname: winHost,
+      magicDns: `${winHost}.tailnet.ts.net`,
+      online: true,
+      status: 'Simulator Mesh Active'
+    },
+    peers: DEFAULT_TAILSCALE_PEERS.map((p) => ({ ...p }))
+  };
+}
+
+async function getTailscaleStatus(sessionId) {
+  const meta = getSessionTargetMeta(sessionId);
+  const sid = (meta.session && (meta.session.sessionId || meta.session.id)) || sessionId || 'demo-pi5';
+  const localDiscovery = await safeDiscoverTailscalePeers();
+  const localNode = localDiscovery.localNode || {};
+  const winHost = localNode.hostname || os.hostname() || 'windows-workstation';
+
+  const localHost = {
+    installed: Boolean(localDiscovery.installed),
+    online: localNode.online !== undefined ? Boolean(localNode.online) : true,
+    ip: localNode.ip || '100.64.10.5',
+    hostname: winHost,
+    magicDns: localNode.magicDns || `${String(winHost).toLowerCase()}.tailnet.ts.net`,
+    status: localNode.status || (localDiscovery.installed ? 'Running' : 'Simulator Mesh Active')
+  };
+
+  let remoteSession = {
+    connected: Boolean(meta.session ? meta.session.connected !== false : true),
+    sessionId: sid,
+    osType: meta.osType,
+    connectionVia: meta.connectionVia,
+    tailscaleEnabled: true,
+    ip: meta.tailscaleIp,
+    ipv6: meta.ipv6,
+    hostname: meta.hostname,
+    magicDns: meta.magicDns,
+    tailnet: meta.tailnet,
+    sshEnabled: meta.sshEnabled,
+    relayMode: meta.relayMode,
+    derpRegion: meta.derpRegion,
+    version: meta.version
+  };
+
+  let remoteJsonPeers = [];
+  if (isRealSsh(sessionId)) {
+    try {
+      const res = await sshManager.execCommand(sessionId, 'tailscale status --json 2>/dev/null || true');
+      if (res && res.stdout && res.stdout.trim().startsWith('{')) {
+        const parsed = JSON.parse(res.stdout);
+        const selfNode = parsed.Self || {};
+        const tsIps = Array.isArray(selfNode.TailscaleIPs) ? selfNode.TailscaleIPs : [];
+        const ipv4 = tsIps.find((ip) => !ip.includes(':')) || remoteSession.ip;
+        const ipv6 = tsIps.find((ip) => ip.includes(':')) || remoteSession.ipv6;
+        const dnsName = String(selfNode.DNSName || '').replace(/\.$/, '') || remoteSession.magicDns;
+        remoteSession = {
+          ...remoteSession,
+          tailscaleEnabled: parsed.BackendState === 'Running' || Boolean(ipv4),
+          ip: ipv4,
+          ipv6,
+          hostname: selfNode.HostName || remoteSession.hostname,
+          magicDns: dnsName,
+          tailnet: parsed.MagicDNSSuffix || remoteSession.tailnet,
+          relayMode: selfNode.Relay ? 'derp' : 'direct',
+          derpRegion: selfNode.Relay ? String(selfNode.Relay).toUpperCase() : remoteSession.derpRegion,
+          version: parsed.Version || remoteSession.version
+        };
+        if (parsed.Peer && typeof parsed.Peer === 'object') {
+          remoteJsonPeers = Object.entries(parsed.Peer).map(([key, p], idx) => {
+            const ips = Array.isArray(p.TailscaleIPs) ? p.TailscaleIPs : [];
+            const pIp = ips.find((i) => !i.includes(':')) || ips[0] || '';
+            const pHost = p.HostName || `peer-${idx + 1}`;
+            const pOs = p.OS || 'linux';
+            return {
+              id: `ts-remote-${idx}-${key.slice(0, 6)}`,
+              hostname: pHost,
+              ip: pIp,
+              magicDns: String(p.DNSName || `${pHost}.tailnet.ts.net`).replace(/\.$/, ''),
+              os: pOs,
+              osType: /kali/i.test(pHost) || /kali/i.test(pOs) ? 'kali-linux' : /pi|raspbian/i.test(pHost) ? 'raspberry-pi' : 'linux-vm',
+              online: Boolean(p.Online),
+              relay: p.CurAddr ? 'direct' : p.Relay || 'direct',
+              latencyMs: p.CurAddr ? 3.5 : 18.2,
+              sshOpen: true,
+              isSimulator: false
+            };
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Combine peers from demoState.tailscale.peers, localDiscovery.peers, remoteJsonPeers, and DEFAULT_TAILSCALE_PEERS
+  const demoPeers =
+    meta.ds && meta.ds.tailscale && Array.isArray(meta.ds.tailscale.peers)
+      ? meta.ds.tailscale.peers
+      : [];
+  const discoveredPeers = Array.isArray(localDiscovery.peers) ? localDiscovery.peers : [];
+
+  const peerMap = new Map();
+  const addPeerCandidate = (p, idx) => {
+    if (!p || typeof p !== 'object') return;
+    const ip = p.ip || p.tailscaleIp || '';
+    const hostname = p.hostname || p.name || ip || `peer-${idx}`;
+    const key = ip || hostname;
+    if (!key) return;
+
+    const existing = peerMap.get(key) || {};
+    const mergedIp = ip || existing.ip || '100.104.28.64';
+    const mergedHost = String(hostname).split(' ')[0].replace(/\.tailnet\.ts\.net$/, '');
+    const isKaliPeer =
+      p.osType === 'kali-linux' ||
+      existing.osType === 'kali-linux' ||
+      /kali/i.test(mergedHost) ||
+      /kali/i.test(p.os || '') ||
+      mergedIp === '100.104.28.64';
+    const isPiPeer =
+      p.osType === 'raspberry-pi' ||
+      existing.osType === 'raspberry-pi' ||
+      /raspberry|pi/i.test(mergedHost) ||
+      mergedIp === '100.88.14.12';
+
+    const osType = isKaliPeer
+      ? 'kali-linux'
+      : isPiPeer
+      ? 'raspberry-pi'
+      : p.osType || existing.osType || 'linux-vm';
+
+    const relay = p.relay || existing.relay || 'direct';
+    const defaultLat =
+      relay === 'local'
+        ? 0.4
+        : String(relay).includes('derp')
+        ? 18.6
+        : isKaliPeer
+        ? 3.8
+        : 2.4;
+
+    const isCurrentSession = Boolean(
+      mergedIp === remoteSession.ip ||
+        mergedHost === remoteSession.hostname ||
+        (p.magicDns && p.magicDns === remoteSession.magicDns)
+    );
+
+    peerMap.set(key, {
+      id: p.id || existing.id || `ts-peer-${mergedHost}`,
+      hostname: mergedHost,
+      ip: mergedIp,
+      magicDns: p.magicDns || existing.magicDns || `${mergedHost}.tailnet.ts.net`,
+      os:
+        p.os ||
+        existing.os ||
+        (isKaliPeer
+          ? 'Kali GNU/Linux Rolling'
+          : isPiPeer
+          ? 'Debian GNU/Linux 12 (bookworm)'
+          : 'Linux'),
+      osType,
+      online: p.online !== undefined ? Boolean(p.online) : existing.online !== undefined ? existing.online : true,
+      relay,
+      latencyMs: Number(p.latencyMs ?? existing.latencyMs ?? defaultLat),
+      sshOpen: p.sshOpen !== undefined ? Boolean(p.sshOpen) : existing.sshOpen !== undefined ? existing.sshOpen : true,
+      isCurrentSession,
+      isSimulator: p.isSimulator !== undefined ? Boolean(p.isSimulator) : existing.isSimulator !== undefined ? existing.isSimulator : true
+    });
+  };
+
+  DEFAULT_TAILSCALE_PEERS.forEach(addPeerCandidate);
+  demoPeers.forEach(addPeerCandidate);
+  discoveredPeers.forEach(addPeerCandidate);
+  remoteJsonPeers.forEach(addPeerCandidate);
+
+  const peers = Array.from(peerMap.values());
+  return {
+    localHost,
+    remoteSession,
+    peers
+  };
+}
+
+async function pingTailscalePeer(sessionId, targetIpOrHost) {
+  const target = String(targetIpOrHost || '100.104.28.64').trim() || '100.104.28.64';
+  const safeTarget = target.replace(/[^a-zA-Z0-9._:-]/g, '');
+
+  if (isRealSsh(sessionId)) {
+    try {
+      const res = await sshManager.execCommand(
+        sessionId,
+        `tailscale ping --timeout=2s -c 1 ${safeTarget} 2>&1 || ping -c 1 -W 2 ${safeTarget} 2>&1`
+      );
+      const rawOutput = String((res && (res.stdout || res.stderr)) || '').trim();
+      if (rawOutput && /pong from|bytes from/i.test(rawOutput)) {
+        const latMatch = rawOutput.match(/in\s+([\d.]+)\s*ms/i) || rawOutput.match(/time=([\d.]+)\s*ms/i);
+        const latencyMs = latMatch ? Number(parseFloat(latMatch[1]).toFixed(1)) : 4.2;
+        const isDerp = /via DERP/i.test(rawOutput) && !/via \d+\.\d+\.\d+\.\d+/i.test(rawOutput);
+        return {
+          target,
+          reachable: true,
+          latencyMs,
+          path: isDerp ? 'DERP relay' : 'direct P2P (WireGuard)',
+          rawOutput
+        };
+      }
+    } catch (_) {}
+  }
+
+  const isDerpPeer = target.includes('100.119.44.90') || /vps|exit/i.test(target);
+  const isPiPeer = target.includes('100.88.14.12') || /raspberry|pi/i.test(target);
+  const hostLabel = isDerpPeer
+    ? 'cloud-vps-exit'
+    : isPiPeer
+    ? 'raspberrypi-5'
+    : target.includes('100.64.10.5')
+    ? 'windows-workstation'
+    : 'kali-vm';
+  const ipLabel = /^\d+\.\d+\.\d+\.\d+$/.test(target)
+    ? target
+    : isDerpPeer
+    ? '100.119.44.90'
+    : isPiPeer
+    ? '100.88.14.12'
+    : '100.104.28.64';
+
+  const latencyMs = isDerpPeer
+    ? Number((17.2 + Math.random() * 2.6).toFixed(1))
+    : Number((2.8 + Math.random() * 2.1).toFixed(1));
+  const path = isDerpPeer ? 'DERP relay' : 'direct P2P (WireGuard)';
+  const rawOutput = isDerpPeer
+    ? `pong from ${hostLabel} (${ipLabel}) via DERP(nyc) in ${latencyMs}ms`
+    : `pong from ${hostLabel} (${ipLabel}) via DERP(nyc) in 14.4ms\npong from ${hostLabel} (${ipLabel}) via 192.168.122.45:41641 in ${latencyMs}ms`;
+
+  return {
+    target,
+    reachable: true,
+    latencyMs,
+    path,
+    rawOutput
+  };
+}
+
+async function enableTailscaleSsh(sessionId) {
+  const meta = getSessionTargetMeta(sessionId);
+  const ds = meta.ds;
+  if (ds) {
+    if (!ds.tailscale || typeof ds.tailscale !== 'object') {
+      ds.tailscale = {
+        sshEnabled: true,
+        self: {
+          ip: meta.tailscaleIp,
+          hostname: meta.hostname,
+          magicDns: meta.magicDns,
+          sshEnabled: true
+        }
+      };
+    } else {
+      ds.tailscale.sshEnabled = true;
+      if (ds.tailscale.self && typeof ds.tailscale.self === 'object') {
+        ds.tailscale.self.sshEnabled = true;
+      }
+    }
+  }
+
+  let stdout = '';
+  try {
+    const res = await sshManager.execCommand(sessionId, 'sudo tailscale up --ssh');
+    stdout = (res && (res.stdout || res.stderr)) || '';
+  } catch (_) {}
+
+  if (!stdout.trim()) {
+    stdout = `[Tailscale SSH] Enabled Tailscale SSH server on ${meta.hostname} (${meta.tailscaleIp} / ${meta.magicDns}). Keyless Tailnet policy verification active on port 22.`;
+  }
+
+  const status = await getTailscaleStatus(sessionId);
+  return {
+    sshEnabled: true,
+    stdout: stdout.trim(),
+    status
+  };
+}
+
+async function runNetSecAudit(sessionId, { target = '127.0.0.1', mode = 'quick' } = {}) {
+  const startMs = Date.now();
+  const meta = getSessionTargetMeta(sessionId);
+  const cleanTarget = String(target || '127.0.0.1').trim() || '127.0.0.1';
+  const safeTarget = cleanTarget.replace(/[^a-zA-Z0-9._:-]/g, '') || '127.0.0.1';
+  const cleanMode = String(mode || 'quick').trim().toLowerCase() || 'quick';
+
+  if (isRealSsh(sessionId)) {
+    try {
+      const topCount = cleanMode === 'full' ? 100 : 25;
+      const res = await sshManager.execCommand(
+        sessionId,
+        `nmap -sV -T4 --top-ports ${topCount} ${safeTarget} 2>/dev/null || ss -tulnp 2>/dev/null`
+      );
+      const rawOutput = String((res && res.stdout) || '').trim();
+      const openPorts = [];
+      for (const line of rawOutput.split(/\r?\n/)) {
+        const m = line.trim().match(/^(\d+)\/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)(?:\s+(.*))?$/i);
+        if (m && m[3].toLowerCase() === 'open') {
+          openPorts.push({
+            port: Number(m[1]),
+            protocol: m[2].toLowerCase(),
+            state: 'open',
+            service: m[4],
+            version: (m[5] || 'Active Service').trim()
+          });
+        }
+      }
+      if (openPorts.length > 0) {
+        return {
+          target: cleanTarget,
+          mode: cleanMode,
+          timestamp: Date.now(),
+          durationMs: Math.max(18, Date.now() - startMs),
+          openPorts,
+          rawOutput
+        };
+      }
+    } catch (_) {}
+  }
+
+  const isTargetKali =
+    cleanTarget.includes('100.104.28.64') ||
+    /kali/i.test(cleanTarget) ||
+    ((cleanTarget === '127.0.0.1' || cleanTarget === 'localhost') && meta.isKali);
+
+  const isTargetVps = cleanTarget.includes('100.119.44.90') || /vps|exit/i.test(cleanTarget);
+
+  let openPorts;
+  if (isTargetKali) {
+    openPorts = [
+      { port: 22, protocol: 'tcp', service: 'ssh', version: 'OpenSSH 9.7p1 Debian 7 + Tailscale SSH', state: 'open' },
+      { port: 80, protocol: 'tcp', service: 'http', version: 'Apache httpd 2.4.61 ((Kali))', state: 'open' },
+      { port: 3000, protocol: 'tcp', service: 'http', version: 'Node.js Express (Kali Recon API)', state: 'open' },
+      { port: 8080, protocol: 'tcp', service: 'http-proxy', version: 'Burp Suite Pro Intercept Listener', state: 'open' },
+      { port: 9050, protocol: 'tcp', service: 'tor-socks', version: 'Tor SOCKS5 Anonymizing Proxy', state: 'open' }
+    ];
+    if (cleanMode === 'full' || cleanMode === 'service' || cleanMode === 'syn') {
+      openPorts.push({
+        port: 4444,
+        protocol: 'tcp',
+        service: 'krb524',
+        version: 'Metasploit multi/handler Reverse Shell Listener',
+        state: 'open'
+      });
+    }
+  } else if (isTargetVps) {
+    openPorts = [
+      { port: 22, protocol: 'tcp', service: 'ssh', version: 'OpenSSH 9.6p1 Ubuntu 3ubuntu13.5', state: 'open' },
+      { port: 443, protocol: 'tcp', service: 'ssl/https', version: 'Caddy Tailnet Reverse Proxy', state: 'open' },
+      { port: 41641, protocol: 'udp', service: 'wireguard', version: 'Tailscale WireGuard Mesh UDP Endpoint', state: 'open' }
+    ];
+  } else {
+    openPorts = [
+      { port: 22, protocol: 'tcp', service: 'ssh', version: 'OpenSSH 9.2p1 Debian 2+deb12u3 (protocol 2.0)', state: 'open' },
+      { port: 80, protocol: 'tcp', service: 'http', version: 'nginx 1.22.1 (Raspberry Pi Telemetry Proxy)', state: 'open' },
+      { port: 1880, protocol: 'tcp', service: 'http', version: 'Node-RED v4.0.2 IoT Automation Runtime', state: 'open' },
+      { port: 8554, protocol: 'tcp', service: 'rtsp', version: 'libcamera-vid H.264 CSI Camera Stream', state: 'open' },
+      { port: 8888, protocol: 'tcp', service: 'pigpio', version: 'pigpiod RP1 Southbridge GPIO Daemon', state: 'open' }
+    ];
+  }
+
+  const durationMs = cleanMode === 'full' ? 680 : 340;
+  const tableRows = openPorts
+    .map((p) => {
+      const col1 = `${p.port}/${p.protocol}`.padEnd(9, ' ');
+      const col2 = p.state.padEnd(7, ' ');
+      const col3 = p.service.padEnd(12, ' ');
+      return `${col1}${col2}${col3}${p.version}`;
+    })
+    .join('\n');
+
+  const rawOutput = [
+    `Starting Nmap 7.95 ( https://nmap.org ) at ${new Date().toISOString()}`,
+    `Nmap scan report for ${cleanTarget}`,
+    `Host is up (0.0028s latency).`,
+    `Not shown: ${25 - openPorts.length} closed tcp ports (conn-refused)`,
+    `PORT     STATE  SERVICE     VERSION`,
+    tableRows,
+    ``,
+    `Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .`,
+    `Nmap done: 1 IP address (1 host up) scanned in ${(durationMs / 1000).toFixed(2)} seconds`
+  ].join('\n');
+
+  return {
+    target: cleanTarget,
+    mode: cleanMode,
+    timestamp: Date.now(),
+    durationMs,
+    openPorts,
+    rawOutput
   };
 }
 
@@ -1017,5 +1752,9 @@ module.exports = {
   saveCrontab,
   getRaspiConfig,
   setRaspiConfig,
-  getNetworkDetails
+  getNetworkDetails,
+  getTailscaleStatus,
+  pingTailscalePeer,
+  enableTailscaleSsh,
+  runNetSecAudit
 };

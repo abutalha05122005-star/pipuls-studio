@@ -7,11 +7,28 @@ const { Client: SshClient } = require('ssh2');
 
 const POSIX = path.posix;
 
+function isTailscaleHost(host = '') {
+  if (!host || typeof host !== 'string') return false;
+  const h = host.trim().toLowerCase();
+  if (h.endsWith('.ts.net')) return true;
+  const parts = h.split('.').map(Number);
+  if (parts.length === 4 && !parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+  }
+  return false;
+}
+
+function inferHomeDir(cwd = '/home/pi') {
+  if (cwd && cwd.startsWith('/home/kali')) return '/home/kali';
+  return '/home/pi';
+}
+
 function normalizeRemotePath(p, cwd = '/home/pi') {
+  const homeDir = inferHomeDir(cwd);
   if (!p || typeof p !== 'string') return cwd;
   let target = p.trim().replace(/\\/g, '/');
-  if (target === '~') return '/home/pi';
-  if (target.startsWith('~/')) target = '/home/pi/' + target.slice(2);
+  if (target === '~') return homeDir;
+  if (target.startsWith('~/')) target = homeDir + '/' + target.slice(2);
   if (!target.startsWith('/')) {
     target = POSIX.join(cwd, target);
   }
@@ -48,11 +65,85 @@ function modeNumberToOctal(mode, isDirectory = false) {
   return '0' + (mode & 0o777).toString(8).padStart(3, '0');
 }
 
-function createInitialDemoState() {
+function createTailnetPeersList() {
+  return [
+    {
+      id: 'ts-win-ws',
+      hostname: 'windows-workstation',
+      ip: '100.64.10.5',
+      tailscaleIp: '100.64.10.5',
+      magicDns: 'windows-workstation.tailnet-alpha.ts.net',
+      os: 'windows',
+      osType: 'windows',
+      online: true,
+      relay: 'direct',
+      directAddr: '192.168.1.50:41641',
+      latencyMs: 1.8,
+      sshOpen: false,
+      rxBytes: 4820100,
+      txBytes: 6192400,
+      isSimulator: true
+    },
+    {
+      id: 'demo-pi5',
+      hostname: 'raspberrypi-5',
+      ip: '100.88.14.12',
+      tailscaleIp: '100.88.14.12',
+      magicDns: 'raspberrypi-5.tailnet.ts.net',
+      os: 'linux',
+      osType: 'raspberry-pi',
+      online: true,
+      relay: 'direct',
+      directAddr: '192.168.1.150:41641',
+      latencyMs: 2.4,
+      sshOpen: true,
+      rxBytes: 3412800,
+      txBytes: 1524900,
+      isSimulator: true
+    },
+    {
+      id: 'demo-kali-ts',
+      hostname: 'kali-vm',
+      ip: '100.104.28.64',
+      tailscaleIp: '100.104.28.64',
+      magicDns: 'kali-vm.tailnet.ts.net',
+      os: 'linux',
+      osType: 'kali-linux',
+      online: true,
+      relay: 'direct',
+      directAddr: '192.168.122.45:41641',
+      latencyMs: 3.8,
+      sshOpen: true,
+      rxBytes: 1845200,
+      txBytes: 942100,
+      isSimulator: true
+    },
+    {
+      id: 'ts-cloud-exit',
+      hostname: 'cloud-vps-exit',
+      ip: '100.119.44.90',
+      tailscaleIp: '100.119.44.90',
+      magicDns: 'cloud-vps-exit.tailnet-alpha.ts.net',
+      os: 'linux',
+      osType: 'linux-vm',
+      online: true,
+      relay: 'derp:nyc',
+      directAddr: '',
+      latencyMs: 19.4,
+      sshOpen: true,
+      rxBytes: 12940000,
+      txBytes: 8412000,
+      isSimulator: true
+    }
+  ];
+}
+
+function createInitialDemoState(variant = 'raspberry-pi') {
+  const isKali = variant === 'kali-linux';
   const now = Date.now();
   const files = new Map();
 
-  const addDir = (remotePath, octalMode = '0755', owner = 'pi:pi') => {
+  const addDir = (remotePath, octalMode = '0755', owner = isKali ? 'kali:kali' : 'pi:pi') => {
     const norm = normalizeRemotePath(remotePath, '/');
     files.set(norm, {
       name: norm === '/' ? '/' : POSIX.basename(norm),
@@ -67,7 +158,7 @@ function createInitialDemoState() {
     });
   };
 
-  const addFile = (remotePath, contentStr, octalMode = '0644', owner = 'pi:pi') => {
+  const addFile = (remotePath, contentStr, octalMode = '0644', owner = isKali ? 'kali:kali' : 'pi:pi') => {
     const norm = normalizeRemotePath(remotePath, '/');
     const dir = POSIX.dirname(norm);
     if (!files.has(dir)) {
@@ -87,7 +178,7 @@ function createInitialDemoState() {
     });
   };
 
-  // Seed directory hierarchy
+  // Seed directory hierarchy for both /home/pi and /home/kali so all paths work cleanly
   [
     '/',
     '/home',
@@ -95,6 +186,10 @@ function createInitialDemoState() {
     '/home/pi/projects',
     '/home/pi/Downloads',
     '/home/pi/Documents',
+    '/home/kali',
+    '/home/kali/recon',
+    '/home/kali/scripts',
+    '/home/kali/wordlists',
     '/boot',
     '/boot/firmware',
     '/etc',
@@ -104,8 +199,16 @@ function createInitialDemoState() {
     '/usr',
     '/usr/local',
     '/usr/local/bin'
-  ].forEach((d) => addDir(d, '0755', d.startsWith('/home/pi') ? 'pi:pi' : 'root:root'));
+  ].forEach((d) => {
+    const owner = d.startsWith('/home/kali')
+      ? 'kali:kali'
+      : d.startsWith('/home/pi')
+      ? 'pi:pi'
+      : 'root:root';
+    addDir(d, '0755', owner);
+  });
 
+  // Seed Raspberry Pi files
   addFile(
     '/home/pi/projects/gpio_blink.py',
     `#!/usr/bin/env python3
@@ -179,6 +282,7 @@ if __name__ == "__main__":
 Board: Raspberry Pi 5 Model B Rev 1.0 (8GB LPDDR4X-4267)
 SoC: Broadcom BCM2712 (Quad-core Cortex-A76 @ 2.4GHz)
 Southbridge: Raspberry Pi RP1 PCIe I/O Controller
+Tailscale IP: 100.88.14.12 (raspberrypi-5.tailnet.ts.net)
 
 Quick Pin Reference:
 - BCM 2 (Pin 3) : I2C1 SDA (BME280 Environmental Sensor)
@@ -252,6 +356,165 @@ alias gpio-watch='watch -n 1 pinctrl get 2-27'
     'pi:pi'
   );
 
+  // Seed Kali Linux VM over Tailscale files
+  addFile(
+    '/home/kali/recon/tailnet_targets.txt',
+    `# Tailscale Mesh VPN — Active Lab Targets (100.64.0.0/10 CGNAT)
+100.64.10.5     windows-workstation.tailnet-alpha.ts.net   # Host Operator Workstation
+100.88.14.12    raspberrypi-5.tailnet.ts.net               # Raspberry Pi 5 Edge Sensor Node
+100.104.28.64   kali-vm.tailnet.ts.net                     # Kali Linux Rolling NetSec VM (Self)
+100.119.44.90   cloud-vps-exit.tailnet-alpha.ts.net        # Exit Node / DERP Relay Gateway
+`,
+    '0644',
+    'kali:kali'
+  );
+
+  addFile(
+    '/home/kali/recon/nmap_audit.xml',
+    `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap -sV -T4 --top-ports 50 100.88.14.12" startstr="2026-11-27T09:45:00Z" version="7.94SVN">
+  <host starttime="1732700700" endtime="1732700702">
+    <status state="up" reason="tailscale-direct-p2p"/>
+    <address addr="100.88.14.12" addrtype="ipv4"/>
+    <hostnames><hostname name="raspberrypi-5.tailnet.ts.net" type="PTR"/></hostnames>
+    <ports>
+      <port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="9.2p1 Debian 2+deb12u3"/></port>
+      <port protocol="tcp" portid="80"><state state="open"/><service name="http" product="nginx" version="1.22.1"/></port>
+      <port protocol="tcp" portid="1880"><state state="open"/><service name="http" product="Node-RED" version="4.0.2"/></port>
+      <port protocol="tcp" portid="8554"><state state="open"/><service name="rtsp" product="libcamera-vid" version="1.4.2"/></port>
+    </ports>
+  </host>
+</nmaprun>
+`,
+    '0644',
+    'kali:kali'
+  );
+
+  addFile(
+    '/home/kali/scripts/mesh_scanner.py',
+    `#!/usr/bin/env python3
+"""
+PiPulse NetSec Studio — Tailscale Mesh Peer & Service Auditor
+Runs fast non-intrusive TCP banner & WireGuard direct/DERP latency checks across Tailnet peers.
+"""
+import json
+import subprocess
+from datetime import datetime
+
+PEERS = [
+    {"hostname": "windows-workstation", "ip": "100.64.10.5", "role": "Controller"},
+    {"hostname": "raspberrypi-5", "ip": "100.88.14.12", "role": "Pi 5 IoT Edge"},
+    {"hostname": "kali-vm", "ip": "100.104.28.64", "role": "Kali NetSec VM"},
+    {"hostname": "cloud-vps-exit", "ip": "100.119.44.90", "role": "Cloud Exit Node"},
+]
+
+def main():
+    report = {
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "scanner": "kali-vm.tailnet.ts.net (100.104.28.64)",
+        "tunnel": "tailscale0 (WireGuard P2P)",
+        "peers": PEERS
+    }
+    print(json.dumps(report, indent=2))
+
+if __name__ == "__main__":
+    main()
+`,
+    '0755',
+    'kali:kali'
+  );
+
+  addFile(
+    '/home/kali/scripts/reverse_tunnel.sh',
+    `#!/usr/bin/env bash
+# Establish a resilient SSH local/reverse port forward over Tailscale Mesh
+set -euo pipefail
+TARGET_HOST="\${1:-100.88.14.12}"
+LOCAL_PORT="\${2:-8443}"
+REMOTE_PORT="\${3:-80}"
+
+echo "[Kali-Tailscale] Binding 127.0.0.1:\${LOCAL_PORT} -> \${TARGET_HOST}:\${REMOTE_PORT} over tailscale0..."
+ssh -N -L "127.0.0.1:\${LOCAL_PORT}:127.0.0.1:\${REMOTE_PORT}" "pi@\${TARGET_HOST}"
+`,
+    '0755',
+    'kali:kali'
+  );
+
+  addFile(
+    '/home/kali/wordlists/common_ports.txt',
+    `21/tcp   ftp
+22/tcp   ssh (OpenSSH / Tailscale-SSH)
+53/udp   domain (MagicDNS 100.100.100.100)
+80/tcp   http
+443/tcp  https
+1880/tcp node-red
+3000/tcp grafana
+5432/tcp postgresql
+8080/tcp http-proxy
+8554/tcp rtsp-camera
+41641/udp tailscale-wireguard
+`,
+    '0644',
+    'kali:kali'
+  );
+
+  addFile(
+    '/home/kali/.zshrc',
+    `# ~/.zshrc file for Kali GNU/Linux Rolling (zsh interactive shell)
+export PROMPT='%F{cyan}┌──(%F{red}kali㉿kali-vm%F{cyan})-[%F{white}%~%F{cyan}]%f
+%F{cyan}└─%F{red}$%f '
+alias ll='ls -la --color=auto'
+alias ts='tailscale status'
+alias tsip='tailscale ip -4'
+alias ports='ss -tulnp'
+alias scan-pi='nmap -sV -T4 100.88.14.12'
+`,
+    '0644',
+    'kali:kali'
+  );
+
+  addFile(
+    '/etc/proxychains4.conf',
+    `# proxychains.conf  VER 4.x
+strict_chain
+proxy_dns
+remote_dns_subnet 224
+tcp_read_time_out 15000
+tcp_connect_time_out 8000
+
+[ProxyList]
+# Tailscale SOCKS5 / local SSH dynamic proxy
+socks5  127.0.0.1 1080
+`,
+    '0644',
+    'root:root'
+  );
+
+  addFile(
+    '/etc/hosts',
+    `127.0.0.1       localhost
+127.0.1.1       kali-vm.tailnet.ts.net kali-vm
+100.64.10.5     windows-workstation.tailnet-alpha.ts.net windows-workstation
+100.88.14.12    raspberrypi-5.tailnet.ts.net raspberrypi-5 raspberrypi.local
+100.104.28.64   kali-vm.tailnet.ts.net kali-vm
+100.119.44.90   cloud-vps-exit.tailnet-alpha.ts.net cloud-vps-exit
+`,
+    '0644',
+    'root:root'
+  );
+
+  addFile(
+    '/var/log/auth.log',
+    `Nov 27 09:40:01 kali-vm tailscaled[612]: wgengine: Magicsock direct P2P path established with 100.64.10.5:41641
+Nov 27 09:40:04 kali-vm sshd[810]: Server listening on 0.0.0.0 port 22.
+Nov 27 09:40:04 kali-vm tailscaled[612]: tailscale-ssh: hostkeys verified for tailnet-alpha.ts.net
+Nov 27 09:42:18 kali-vm sshd[1420]: Accepted publickey for kali from 100.64.10.5 port 58214 ssh2: ED25519 SHA256:TailscaleMeshAuth
+`,
+    '0640',
+    'root:adm'
+  );
+
   addFile(
     '/boot/firmware/config.txt',
     `# For more options and information see
@@ -289,11 +552,24 @@ dtparam=fan_temp0_speed=175
     'root:root'
   );
 
-  addFile('/etc/hostname', 'raspberrypi\n', '0644', 'root:root');
+  addFile('/etc/hostname', isKali ? 'kali-vm\n' : 'raspberrypi\n', '0644', 'root:root');
 
   addFile(
     '/etc/os-release',
-    `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+    isKali
+      ? `PRETTY_NAME="Kali GNU/Linux Rolling"
+NAME="Kali GNU/Linux"
+VERSION_ID="2026.1"
+VERSION="2026.1"
+VERSION_CODENAME=kali-rolling
+ID=kali
+ID_LIKE=debian
+HOME_URL="https://www.kali.org/"
+SUPPORT_URL="https://forums.kali.org/"
+BUG_REPORT_URL="https://bugs.kali.org/"
+ANSI_COLOR="1;31"
+`
+      : `PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
 NAME="Debian GNU/Linux"
 VERSION_ID="12"
 VERSION="12 (bookworm)"
@@ -314,6 +590,7 @@ Nov 12 09:40:02 raspberrypi kernel: [    0.000000] Booting Linux on physical CPU
 Nov 12 09:40:02 raspberrypi kernel: [    0.000000] Machine model: Raspberry Pi 5 Model B Rev 1.0
 Nov 12 09:40:03 raspberrypi kernel: [    1.184210] rp1-pcie 1000100000.pcie: link up, 4 lanes, Gen 2
 Nov 12 09:40:04 raspberrypi kernel: [    1.491022] brcmfmac: F1 signature read @0x18000000=0x15264345
+Nov 12 09:40:05 raspberrypi systemd[1]: Started tailscaled.service - Tailscale node agent.
 Nov 12 09:40:05 raspberrypi systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.
 Nov 12 09:40:06 raspberrypi systemd[1]: Started pigpiod.service - Daemon required to control GPIO pins via pigpio.
 Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log)
@@ -353,6 +630,22 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
 
   const services = [
     {
+      name: 'tailscaled.service',
+      status: 'active',
+      subState: 'running',
+      enabled: true,
+      pid: 612,
+      memoryMb: 34.2,
+      memory: '34.2M',
+      description: 'Tailscale Mesh VPN WireGuard node agent',
+      logs: [
+        'Nov 27 09:40:01 systemd[1]: Starting tailscaled.service - Tailscale node agent...',
+        `Nov 27 09:40:02 tailscaled[612]: Tailscale IPv4: ${isKali ? '100.104.28.64' : '100.88.14.12'} (MagicDNS active)`,
+        'Nov 27 09:40:02 tailscaled[612]: direct WireGuard P2P link established via UDP 41641',
+        'Nov 27 09:40:02 systemd[1]: Started tailscaled.service - Tailscale node agent.'
+      ]
+    },
+    {
       name: 'ssh.service',
       status: 'active',
       subState: 'running',
@@ -362,11 +655,11 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
       memory: '14.8M',
       description: 'OpenBSD Secure Shell server',
       logs: [
-        'Nov 12 09:40:01 raspberrypi systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...',
-        'Nov 12 09:40:01 raspberrypi sshd[842]: Server listening on 0.0.0.0 port 22.',
-        'Nov 12 09:40:01 raspberrypi sshd[842]: Server listening on :: port 22.',
-        'Nov 12 09:40:01 raspberrypi systemd[1]: Started ssh.service - OpenBSD Secure Shell server.',
-        'Nov 12 09:48:12 raspberrypi sshd[1940]: Accepted publickey for pi from 192.168.1.50 port 54122 ssh2'
+        'Nov 12 09:40:01 systemd[1]: Starting ssh.service - OpenBSD Secure Shell server...',
+        'Nov 12 09:40:01 sshd[842]: Server listening on 0.0.0.0 port 22.',
+        'Nov 12 09:40:01 sshd[842]: Server listening on :: port 22.',
+        'Nov 12 09:40:01 systemd[1]: Started ssh.service - OpenBSD Secure Shell server.',
+        `Nov 12 09:48:12 sshd[1940]: Accepted publickey for ${isKali ? 'kali' : 'pi'} from 100.64.10.5 port 54122 ssh2`
       ]
     },
     {
@@ -379,8 +672,8 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
       memory: '22.4M',
       description: 'A high performance web server and a reverse proxy server',
       logs: [
-        'Nov 12 09:40:05 raspberrypi systemd[1]: Starting nginx.service - A high performance web server...',
-        'Nov 12 09:40:05 raspberrypi systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.'
+        'Nov 12 09:40:05 systemd[1]: Starting nginx.service - A high performance web server...',
+        'Nov 12 09:40:05 systemd[1]: Started nginx.service - A high performance web server and a reverse proxy server.'
       ]
     },
     {
@@ -393,22 +686,22 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
       memory: '118.6M',
       description: 'Docker Application Container Engine',
       logs: [
-        'Nov 12 09:40:08 raspberrypi dockerd[1380]: time="2026-11-12T09:40:08Z" level=info msg="Starting up"',
-        'Nov 12 09:40:09 raspberrypi dockerd[1380]: time="2026-11-12T09:40:09Z" level=info msg="API listen on /run/docker.sock"',
-        'Nov 12 09:40:09 raspberrypi systemd[1]: Started docker.service - Docker Application Container Engine.'
+        'Nov 12 09:40:08 dockerd[1380]: time="2026-11-12T09:40:08Z" level=info msg="Starting up"',
+        'Nov 12 09:40:09 dockerd[1380]: time="2026-11-12T09:40:09Z" level=info msg="API listen on /run/docker.sock"',
+        'Nov 12 09:40:09 systemd[1]: Started docker.service - Docker Application Container Engine.'
       ]
     },
     {
       name: 'pigpiod.service',
-      status: 'active',
-      subState: 'running',
-      enabled: true,
-      pid: 964,
-      memoryMb: 6.2,
-      memory: '6.2M',
+      status: isKali ? 'inactive' : 'active',
+      subState: isKali ? 'dead' : 'running',
+      enabled: !isKali,
+      pid: isKali ? 0 : 964,
+      memoryMb: isKali ? 0 : 6.2,
+      memory: isKali ? '0.0M' : '6.2M',
       description: 'Daemon required to control GPIO pins via pigpio',
       logs: [
-        'Nov 12 09:40:06 raspberrypi systemd[1]: Started pigpiod.service - Daemon required to control GPIO pins via pigpio.'
+        'Nov 12 09:40:06 systemd[1]: Started pigpiod.service - Daemon required to control GPIO pins via pigpio.'
       ]
     },
     {
@@ -421,35 +714,20 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
       memory: '4.1M',
       description: 'Regular background program processing daemon',
       logs: [
-        'Nov 12 09:40:00 raspberrypi systemd[1]: Started cron.service - Regular background program processing daemon.',
-        'Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log)'
+        'Nov 12 09:40:00 systemd[1]: Started cron.service - Regular background program processing daemon.'
       ]
     },
     {
-      name: 'bluetooth.service',
-      status: 'active',
-      subState: 'running',
-      enabled: true,
-      pid: 788,
-      memoryMb: 8.5,
-      memory: '8.5M',
-      description: 'Bluetooth service (Cypress CYW43455 BLE 5.0)',
+      name: 'postgresql.service',
+      status: isKali ? 'active' : 'inactive',
+      subState: isKali ? 'running' : 'dead',
+      enabled: isKali,
+      pid: isKali ? 1244 : 0,
+      memoryMb: isKali ? 48.2 : 0,
+      memory: isKali ? '48.2M' : '0.0M',
+      description: 'PostgreSQL RDBMS (Metasploit Workspace DB)',
       logs: [
-        'Nov 12 09:40:02 raspberrypi bluetoothd[788]: Bluetooth daemon 5.66',
-        'Nov 12 09:40:02 raspberrypi systemd[1]: Started bluetooth.service - Bluetooth service.'
-      ]
-    },
-    {
-      name: 'vncserver-x11-serviced.service',
-      status: 'inactive',
-      subState: 'dead',
-      enabled: false,
-      pid: 0,
-      memoryMb: 0,
-      memory: '0.0M',
-      description: 'RealVNC Server in Service Mode daemon',
-      logs: [
-        'Nov 12 09:40:03 raspberrypi systemd[1]: vncserver-x11-serviced.service: Deactivated successfully.'
+        'Nov 27 09:40:04 systemd[1]: Started postgresql.service - PostgreSQL RDBMS.'
       ]
     },
     {
@@ -462,29 +740,47 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
       memory: '84.5M',
       description: 'Node-RED graphical event wiring automation flow runtime',
       logs: [
-        'Nov 12 09:40:10 raspberrypi Node-RED[1512]: 12 Nov 09:40:10 - [info] Node-RED version: v4.0.2',
-        'Nov 12 09:40:11 raspberrypi Node-RED[1512]: 12 Nov 09:40:11 - [info] Server now running at http://127.0.0.1:1880/'
+        'Nov 12 09:40:10 Node-RED[1512]: 12 Nov 09:40:10 - [info] Node-RED version: v4.0.2',
+        'Nov 12 09:40:11 Node-RED[1512]: 12 Nov 09:40:11 - [info] Server now running at http://127.0.0.1:1880/'
       ]
     }
   ];
 
-  const processes = [
-    { pid: 1, user: 'root', cpu: 0.2, mem: 0.4, vsz: 168420, rss: 13240, tty: '?', stat: 'Ss', start: '09:40', time: '0:02', name: 'systemd', command: '/sbin/init splash' },
-    { pid: 715, user: 'root', cpu: 0.1, mem: 0.1, vsz: 8420, rss: 4100, tty: '?', stat: 'Ss', start: '09:40', time: '0:00', name: 'cron', command: '/usr/sbin/cron -f' },
-    { pid: 842, user: 'root', cpu: 0.4, mem: 0.3, vsz: 15920, rss: 14800, tty: '?', stat: 'Ss', start: '09:40', time: '0:01', name: 'sshd', command: 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups' },
-    { pid: 964, user: 'root', cpu: 1.8, mem: 0.2, vsz: 19400, rss: 6200, tty: '?', stat: 'Ssl', start: '09:40', time: '0:09', name: 'pigpiod', command: '/usr/bin/pigpiod -l' },
-    { pid: 1120, user: 'www-data', cpu: 0.7, mem: 0.5, vsz: 54200, rss: 22400, tty: '?', stat: 'S', start: '09:40', time: '0:03', name: 'nginx', command: 'nginx: worker process' },
-    { pid: 1380, user: 'root', cpu: 3.4, mem: 2.1, vsz: 1420000, rss: 118600, tty: '?', stat: 'Ssl', start: '09:40', time: '0:24', name: 'dockerd', command: '/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock' },
-    { pid: 1512, user: 'pi', cpu: 4.8, mem: 1.6, vsz: 980400, rss: 84500, tty: '?', stat: 'Ssl', start: '09:40', time: '0:31', name: 'node-red', command: 'node-red' },
-    { pid: 2145, user: 'pi', cpu: 6.2, mem: 0.9, vsz: 64200, rss: 32100, tty: 'pts/0', stat: 'Sl+', start: '09:42', time: '0:18', name: 'python3', command: 'python3 /home/pi/projects/sensor_logger.py --daemon' },
-    { pid: 2380, user: 'pi', cpu: 2.1, mem: 0.6, vsz: 48200, rss: 21400, tty: '?', stat: 'Sl', start: '09:44', time: '0:07', name: 'libcamera-vid', command: 'libcamera-vid -t 0 --inline --listen -o tcp://0.0.0.0:8554' }
-  ];
+  const processes = isKali
+    ? [
+        { pid: 1, user: 'root', cpu: 0.2, mem: 0.4, vsz: 168420, rss: 13240, tty: '?', stat: 'Ss', start: '09:40', time: '0:02', name: 'systemd', command: '/sbin/init' },
+        { pid: 612, user: 'root', cpu: 1.4, mem: 0.8, vsz: 742100, rss: 34200, tty: '?', stat: 'Ssl', start: '09:40', time: '0:19', name: 'tailscaled', command: '/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock' },
+        { pid: 842, user: 'root', cpu: 0.4, mem: 0.3, vsz: 15920, rss: 14800, tty: '?', stat: 'Ss', start: '09:40', time: '0:01', name: 'sshd', command: 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups' },
+        { pid: 1120, user: 'www-data', cpu: 0.5, mem: 0.4, vsz: 54200, rss: 22400, tty: '?', stat: 'S', start: '09:40', time: '0:03', name: 'nginx', command: 'nginx: worker process' },
+        { pid: 1244, user: 'postgres', cpu: 0.8, mem: 1.1, vsz: 218400, rss: 48200, tty: '?', stat: 'Ss', start: '09:40', time: '0:06', name: 'postgres', command: '/usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main' },
+        { pid: 1380, user: 'root', cpu: 2.1, mem: 2.0, vsz: 1420000, rss: 118600, tty: '?', stat: 'Ssl', start: '09:40', time: '0:24', name: 'dockerd', command: '/usr/bin/dockerd -H fd://' },
+        { pid: 1840, user: 'kali', cpu: 3.6, mem: 0.9, vsz: 78200, rss: 36400, tty: 'pts/0', stat: 'Sl+', start: '09:44', time: '0:12', name: 'python3', command: 'python3 /home/kali/scripts/mesh_scanner.py --watch' },
+        { pid: 2190, user: 'kali', cpu: 1.1, mem: 0.5, vsz: 42800, rss: 18900, tty: 'pts/1', stat: 'Ss', start: '09:46', time: '0:04', name: 'zsh', command: '/usr/bin/zsh -i' }
+      ]
+    : [
+        { pid: 1, user: 'root', cpu: 0.2, mem: 0.4, vsz: 168420, rss: 13240, tty: '?', stat: 'Ss', start: '09:40', time: '0:02', name: 'systemd', command: '/sbin/init splash' },
+        { pid: 612, user: 'root', cpu: 1.1, mem: 0.7, vsz: 718400, rss: 31800, tty: '?', stat: 'Ssl', start: '09:40', time: '0:14', name: 'tailscaled', command: '/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state' },
+        { pid: 715, user: 'root', cpu: 0.1, mem: 0.1, vsz: 8420, rss: 4100, tty: '?', stat: 'Ss', start: '09:40', time: '0:00', name: 'cron', command: '/usr/sbin/cron -f' },
+        { pid: 842, user: 'root', cpu: 0.4, mem: 0.3, vsz: 15920, rss: 14800, tty: '?', stat: 'Ss', start: '09:40', time: '0:01', name: 'sshd', command: 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups' },
+        { pid: 964, user: 'root', cpu: 1.8, mem: 0.2, vsz: 19400, rss: 6200, tty: '?', stat: 'Ssl', start: '09:40', time: '0:09', name: 'pigpiod', command: '/usr/bin/pigpiod -l' },
+        { pid: 1120, user: 'www-data', cpu: 0.7, mem: 0.5, vsz: 54200, rss: 22400, tty: '?', stat: 'S', start: '09:40', time: '0:03', name: 'nginx', command: 'nginx: worker process' },
+        { pid: 1380, user: 'root', cpu: 3.4, mem: 2.1, vsz: 1420000, rss: 118600, tty: '?', stat: 'Ssl', start: '09:40', time: '0:24', name: 'dockerd', command: '/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock' },
+        { pid: 1512, user: 'pi', cpu: 4.8, mem: 1.6, vsz: 980400, rss: 84500, tty: '?', stat: 'Ssl', start: '09:40', time: '0:31', name: 'node-red', command: 'node-red' },
+        { pid: 2145, user: 'pi', cpu: 6.2, mem: 0.9, vsz: 64200, rss: 32100, tty: 'pts/0', stat: 'Sl+', start: '09:42', time: '0:18', name: 'python3', command: 'python3 /home/pi/projects/sensor_logger.py --daemon' },
+        { pid: 2380, user: 'pi', cpu: 2.1, mem: 0.6, vsz: 48200, rss: 21400, tty: '?', stat: 'Sl', start: '09:44', time: '0:07', name: 'libcamera-vid', command: 'libcamera-vid -t 0 --inline --listen -o tcp://0.0.0.0:8554' }
+      ];
 
-  const cron = [
-    '@reboot /usr/bin/python3 /home/pi/projects/sensor_logger.py --daemon &',
-    '*/5 * * * * /usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log',
-    '0 3 * * * /usr/bin/rsync -a /home/pi/projects /tmp/pi-backup'
-  ];
+  const cron = isKali
+    ? [
+        '@reboot /usr/sbin/tailscale up --ssh &',
+        '*/10 * * * * /usr/bin/python3 /home/kali/scripts/mesh_scanner.py >> /var/log/tailnet-audit.log',
+        '0 4 * * * /usr/bin/apt-get update -qq'
+      ]
+    : [
+        '@reboot /usr/bin/python3 /home/pi/projects/sensor_logger.py --daemon &',
+        '*/5 * * * * /usr/bin/vcgencmd measure_temp >> /var/log/pi-temp.log',
+        '0 3 * * * /usr/bin/rsync -a /home/pi/projects /tmp/pi-backup'
+      ];
 
   const raspiConfig = {
     ssh: true,
@@ -497,17 +793,57 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
     fan: true
   };
 
-  const listeningPorts = [
-    { proto: 'tcp', localAddress: '0.0.0.0:22', port: 22, state: 'LISTEN', pid: 842, process: 'sshd' },
-    { proto: 'tcp', localAddress: '0.0.0.0:80', port: 80, state: 'LISTEN', pid: 1120, process: 'nginx' },
-    { proto: 'tcp', localAddress: '127.0.0.1:1880', port: 1880, state: 'LISTEN', pid: 1512, process: 'node-red' },
-    { proto: 'tcp', localAddress: '127.0.0.1:8888', port: 8888, state: 'LISTEN', pid: 964, process: 'pigpiod' },
-    { proto: 'tcp', localAddress: '0.0.0.0:8554', port: 8554, state: 'LISTEN', pid: 2380, process: 'libcamera-vid' }
-  ];
+  const listeningPorts = isKali
+    ? [
+        { proto: 'tcp', localAddress: '0.0.0.0:22', port: 22, state: 'LISTEN', pid: 842, process: 'sshd' },
+        { proto: 'tcp', localAddress: '100.104.28.64:22', port: 22, state: 'LISTEN', pid: 612, process: 'tailscaled-ssh' },
+        { proto: 'tcp', localAddress: '0.0.0.0:80', port: 80, state: 'LISTEN', pid: 1120, process: 'nginx' },
+        { proto: 'tcp', localAddress: '127.0.0.1:5432', port: 5432, state: 'LISTEN', pid: 1244, process: 'postgres' },
+        { proto: 'udp', localAddress: '0.0.0.0:41641', port: 41641, state: 'ESTAB', pid: 612, process: 'tailscaled' }
+      ]
+    : [
+        { proto: 'tcp', localAddress: '0.0.0.0:22', port: 22, state: 'LISTEN', pid: 842, process: 'sshd' },
+        { proto: 'tcp', localAddress: '100.88.14.12:22', port: 22, state: 'LISTEN', pid: 612, process: 'tailscaled-ssh' },
+        { proto: 'tcp', localAddress: '0.0.0.0:80', port: 80, state: 'LISTEN', pid: 1120, process: 'nginx' },
+        { proto: 'tcp', localAddress: '127.0.0.1:1880', port: 1880, state: 'LISTEN', pid: 1512, process: 'node-red' },
+        { proto: 'tcp', localAddress: '127.0.0.1:8888', port: 8888, state: 'LISTEN', pid: 964, process: 'pigpiod' },
+        { proto: 'tcp', localAddress: '0.0.0.0:8554', port: 8554, state: 'LISTEN', pid: 2380, process: 'libcamera-vid' }
+      ];
+
+  const tailscale = {
+    enabled: true,
+    sshEnabled: true,
+    self: isKali
+      ? {
+          ip: '100.104.28.64',
+          ipv6: 'fd7a:115c:a1e0::64',
+          hostname: 'kali-vm',
+          magicDns: 'kali-vm.tailnet.ts.net',
+          tailnet: 'tailnet-alpha.ts.net',
+          sshEnabled: true,
+          derpRegion: 'NYC (derp1)',
+          relayMode: 'direct',
+          version: '1.76.1'
+        }
+      : {
+          ip: '100.88.14.12',
+          ipv6: 'fd7a:115c:a1e0::12',
+          hostname: 'raspberrypi-5',
+          magicDns: 'raspberrypi-5.tailnet.ts.net',
+          tailnet: 'tailnet-alpha.ts.net',
+          sshEnabled: true,
+          derpRegion: 'NYC (derp1)',
+          relayMode: 'direct',
+          version: '1.76.1'
+        },
+    peers: createTailnetPeersList()
+  };
 
   return {
+    osType: isKali ? 'kali-linux' : 'raspberry-pi',
+    hostname: isKali ? 'kali-vm' : 'raspberrypi',
     files,
-    cwd: '/home/pi',
+    cwd: isKali ? '/home/kali' : '/home/pi',
     gpio,
     gpioByBcm,
     services,
@@ -516,6 +852,7 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
     crontab: cron,
     raspiConfig,
     listeningPorts,
+    tailscale,
     portForwards: [],
     tunnels: [],
     lastCommandAt: 0,
@@ -525,6 +862,13 @@ Nov 12 09:45:00 raspberrypi CRON[1892]: (pi) CMD (/usr/bin/vcgencmd measure_temp
 
 function createDemoSftpAdapter(demoState) {
   const { files } = demoState;
+  const defaultBase = () => demoState.cwd || (demoState.osType === 'kali-linux' ? '/home/kali' : '/home/pi');
+
+  const inferOwner = (normPath) => {
+    if (normPath.startsWith('/home/kali')) return 'kali:kali';
+    if (normPath.startsWith('/home/pi')) return 'pi:pi';
+    return 'root:root';
+  };
 
   const ensureParentDirs = (normPath) => {
     const parts = normPath.split('/').filter(Boolean);
@@ -540,7 +884,7 @@ function createDemoSftpAdapter(demoState) {
           modifiedMs: Date.now(),
           octalMode: '0755',
           permissions: 'drwxr-xr-x',
-          owner: curr.startsWith('/home/pi') ? 'pi:pi' : 'root:root',
+          owner: inferOwner(curr),
           content: null
         });
       }
@@ -548,8 +892,8 @@ function createDemoSftpAdapter(demoState) {
   };
 
   return {
-    async listDir(remotePath = '/home/pi') {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+    async listDir(remotePath) {
+      const norm = normalizeRemotePath(remotePath || defaultBase(), defaultBase());
       const dirEntry = files.get(norm);
       if (!dirEntry) {
         throw new Error(`No such directory: ${norm}`);
@@ -588,7 +932,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async stat(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       const entry = files.get(norm);
       if (!entry) {
         const err = new Error(`ENOENT: no such file or directory, stat '${norm}'`);
@@ -611,7 +955,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async readFile(remotePath, encoding) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       const entry = files.get(norm);
       if (!entry) {
         const err = new Error(`ENOENT: no such file or directory, open '${norm}'`);
@@ -628,7 +972,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async writeFile(remotePath, bufferOrString, options = {}) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       ensureParentDirs(norm);
       const buf = Buffer.isBuffer(bufferOrString)
         ? bufferOrString
@@ -639,11 +983,7 @@ function createDemoSftpAdapter(demoState) {
         : existing
         ? existing.octalMode
         : '0644';
-      const owner = existing
-        ? existing.owner
-        : norm.startsWith('/home/pi')
-        ? 'pi:pi'
-        : 'root:root';
+      const owner = existing ? existing.owner : inferOwner(norm);
 
       files.set(norm, {
         name: POSIX.basename(norm),
@@ -660,7 +1000,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async mkdir(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       ensureParentDirs(norm);
       files.set(norm, {
         name: norm === '/' ? '/' : POSIX.basename(norm),
@@ -670,15 +1010,15 @@ function createDemoSftpAdapter(demoState) {
         modifiedMs: Date.now(),
         octalMode: '0755',
         permissions: 'drwxr-xr-x',
-        owner: norm.startsWith('/home/pi') ? 'pi:pi' : 'root:root',
+        owner: inferOwner(norm),
         content: null
       });
       return { ok: true, path: norm };
     },
 
     async rename(oldPath, newPath) {
-      const normOld = normalizeRemotePath(oldPath, '/home/pi');
-      const normNew = normalizeRemotePath(newPath, '/home/pi');
+      const normOld = normalizeRemotePath(oldPath, defaultBase());
+      const normNew = normalizeRemotePath(newPath, defaultBase());
       const entry = files.get(normOld);
       if (!entry) {
         throw new Error(`ENOENT: no such file or directory, rename '${normOld}'`);
@@ -709,7 +1049,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async deletePath(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       if (norm === '/') {
         throw new Error('Cannot delete root directory');
       }
@@ -723,7 +1063,7 @@ function createDemoSftpAdapter(demoState) {
     },
 
     async chmod(remotePath, modeOctalString) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultBase());
       const entry = files.get(norm);
       if (!entry) {
         throw new Error(`ENOENT: no such file or directory, chmod '${norm}'`);
@@ -743,7 +1083,7 @@ function createDemoSftpAdapter(demoState) {
   };
 }
 
-function createRealSftpAdapter(conn, execCommandFn) {
+function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
   const getSftp = () =>
     new Promise((resolve, reject) => {
       conn.sftp((err, sftp) => {
@@ -753,8 +1093,8 @@ function createRealSftpAdapter(conn, execCommandFn) {
     });
 
   const adapter = {
-    async listDir(remotePath = '/home/pi') {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+    async listDir(remotePath = defaultHome) {
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.readdir(norm, (err, list) => {
@@ -792,7 +1132,7 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async stat(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.stat(norm, (err, stats) => {
@@ -818,7 +1158,7 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async readFile(remotePath, encoding) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         const chunks = [];
@@ -837,7 +1177,7 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async writeFile(remotePath, bufferOrString, options = {}) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       const buf = Buffer.isBuffer(bufferOrString)
         ? bufferOrString
         : Buffer.from(String(bufferOrString ?? ''), 'utf8');
@@ -865,14 +1205,14 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async mkdir(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       await execCommandFn(`mkdir -p "${norm}"`);
       return { ok: true, path: norm };
     },
 
     async rename(oldPath, newPath) {
-      const normOld = normalizeRemotePath(oldPath, '/home/pi');
-      const normNew = normalizeRemotePath(newPath, '/home/pi');
+      const normOld = normalizeRemotePath(oldPath, defaultHome);
+      const normNew = normalizeRemotePath(newPath, defaultHome);
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.rename(normOld, normNew, (err) => {
@@ -884,7 +1224,7 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async deletePath(remotePath) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       if (norm === '/' || norm === '/home') {
         throw new Error(`Refusing to delete protected path: ${norm}`);
       }
@@ -893,7 +1233,7 @@ function createRealSftpAdapter(conn, execCommandFn) {
     },
 
     async chmod(remotePath, modeOctalString) {
-      const norm = normalizeRemotePath(remotePath, '/home/pi');
+      const norm = normalizeRemotePath(remotePath, defaultHome);
       const clean = String(modeOctalString || '0644').replace(/^0o?/, '');
       const modeInt = parseInt(clean, 8);
       const sftp = await getSftp();
@@ -958,14 +1298,84 @@ GPIO26 (37) (38) GPIO20
    GND (39) (40) GPIO21
 `.trim();
 
+function formatTailscaleStatusText(demo) {
+  const ts = demo.tailscale || createInitialDemoState(demo.osType).tailscale;
+  const selfIp = ts.self.ip;
+  return [
+    `${ts.self.ip.padEnd(16, ' ')} ${ts.self.hostname.padEnd(22, ' ')} ${demo.osType === 'kali-linux' ? 'kali@' : 'pi@'}          linux   -`,
+    `100.64.10.5      windows-workstation    operator@      windows active; direct 192.168.1.50:41641, tx 6192400 rx 4820100`,
+    selfIp === '100.88.14.12'
+      ? `100.104.28.64    kali-vm                kali@          linux   active; direct 192.168.122.45:41641, tx 942100 rx 1845200`
+      : `100.88.14.12     raspberrypi-5          pi@            linux   active; direct 192.168.1.150:41641, tx 1524900 rx 3412800`,
+    `100.119.44.90    cloud-vps-exit         admin@         linux   idle; relay "nyc", tx 8412000 rx 12940000`
+  ].join('\n') + '\n';
+}
+
+function formatTailscaleStatusJson(demo) {
+  const ts = demo.tailscale || createInitialDemoState(demo.osType).tailscale;
+  const peerObj = {};
+  for (const p of ts.peers) {
+    if (p.ip === ts.self.ip) continue;
+    peerObj[p.id] = {
+      ID: p.id,
+      HostName: p.hostname,
+      DNSName: `${p.magicDns}.`,
+      OS: p.os || 'linux',
+      TailscaleIPs: [p.ip],
+      Online: p.online !== false,
+      CurAddr: p.directAddr || '',
+      Relay: p.relay && p.relay.startsWith('derp:') ? p.relay.slice(5) : 'nyc',
+      RxBytes: p.rxBytes || 0,
+      TxBytes: p.txBytes || 0,
+      sshHostKeys: p.sshOpen ? ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITailscaleMeshKey'] : []
+    };
+  }
+  return JSON.stringify(
+    {
+      Version: ts.self.version || '1.76.1',
+      BackendState: 'Running',
+      MagicDNSSuffix: ts.self.tailnet || 'tailnet-alpha.ts.net',
+      Self: {
+        ID: demo.osType === 'kali-linux' ? 'demo-kali-ts' : 'demo-pi5',
+        HostName: ts.self.hostname,
+        DNSName: `${ts.self.magicDns}.`,
+        OS: 'linux',
+        TailscaleIPs: [ts.self.ip, ts.self.ipv6 || 'fd7a:115c:a1e0::64'],
+        Online: true,
+        Relay: 'nyc'
+      },
+      Peer: peerObj
+    },
+    null,
+    2
+  ) + '\n';
+}
+
 function executeDemoCommand(session, rawCommand) {
   const start = Date.now();
   const demo = session.demoState;
+  const isKali = session.osType === 'kali-linux' || demo.osType === 'kali-linux' || session.username === 'kali';
   demo.lastCommandAt = start;
 
   let cmd = String(rawCommand || '').trim();
   if (!cmd) {
     return { stdout: '', stderr: '', exitCode: 0, code: 0, durationMs: 1 };
+  }
+
+  // Handle compound commands explicitly
+  if (cmd === 'uname -a && cat /etc/os-release') {
+    const u = executeDemoCommand(session, 'uname -a').stdout;
+    const osRel = executeDemoCommand(session, 'cat /etc/os-release').stdout;
+    return { stdout: u + osRel, stderr: '', exitCode: 0, code: 0, durationMs: 4 };
+  }
+  if (cmd === 'ip route && arp -a') {
+    const r = executeDemoCommand(session, 'ip route').stdout;
+    const a = executeDemoCommand(session, 'arp -a').stdout;
+    return { stdout: r + '\n' + a, stderr: '', exitCode: 0, code: 0, durationMs: 4 };
+  }
+  if (cmd.includes('ufw status') && cmd.includes('iptables')) {
+    const fw = executeDemoCommand(session, 'ufw status verbose').stdout;
+    return { stdout: fw, stderr: '', exitCode: 0, code: 0, durationMs: 4 };
   }
 
   // Strip leading sudo if present
@@ -978,9 +1388,14 @@ function executeDemoCommand(session, rawCommand) {
   let exitCode = 0;
 
   const tempVal = (46.8 + Math.sin(Date.now() / 15000) * 2.4).toFixed(1);
+  const tsSelf = (demo.tailscale && demo.tailscale.self) || {
+    ip: isKali ? '100.104.28.64' : '100.88.14.12',
+    ipv6: isKali ? 'fd7a:115c:a1e0::64' : 'fd7a:115c:a1e0::12',
+    hostname: isKali ? 'kali-vm' : 'raspberrypi-5',
+    magicDns: isKali ? 'kali-vm.tailnet.ts.net' : 'raspberrypi-5.tailnet.ts.net'
+  };
 
   if (cmd.includes('vcgencmd measure_temp') && cmd.includes('vcgencmd get_throttled')) {
-    // Combined telemetry probe support
     stdout = `temp=${tempVal}'C\nthrottled=0x0\n`;
   } else if (cmd === 'vcgencmd measure_temp') {
     stdout = `temp=${tempVal}'C\n`;
@@ -992,14 +1407,173 @@ function executeDemoCommand(session, rawCommand) {
     stdout = 'volt=0.8712V\n';
   } else if (cmd.startsWith('vcgencmd get_mem')) {
     stdout = 'arm=8096M\ngpu=96M\n';
+  } else if (cmd === 'tailscale status --json') {
+    stdout = formatTailscaleStatusJson(demo);
+  } else if (cmd === 'tailscale status') {
+    stdout = formatTailscaleStatusText(demo);
+  } else if (cmd === 'tailscale ip -4') {
+    stdout = `${tsSelf.ip}\n`;
+  } else if (cmd === 'tailscale ip -6') {
+    stdout = `${tsSelf.ipv6}\n`;
+  } else if (cmd === 'tailscale ip') {
+    stdout = `${tsSelf.ip}\n${tsSelf.ipv6}\n`;
+  } else if (cmd === 'tailscale netcheck') {
+    stdout = [
+      'Report:',
+      '\t* UDP: true',
+      `\t* IPv4: yes, ${isKali ? '198.51.100.42:41641' : '203.0.113.88:41641'}`,
+      '\t* IPv6: no, but OS has support',
+      '\t* MappingVariesByDestIP: false',
+      '\t* HairPinning: true',
+      '\t* PortMapping: UPnP, NAT-PMP',
+      '\t* Nearest DERP: New York City (nyc)',
+      '\t* DERP latency:',
+      '\t\t- nyc: 11.4ms  (New York City)',
+      '\t\t- ord: 24.8ms  (Chicago)',
+      '\t\t- fra: 86.2ms  (Frankfurt)'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('tailscale ping')) {
+    const parts = cmd.split(/\s+/);
+    const target = parts[parts.length - 1] || '100.88.14.12';
+    const isDerp = target.includes('119.44.90') || target.includes('cloud-vps');
+    stdout = isDerp
+      ? `pong from ${target} (${target}) via DERP(nyc) in 19.4ms\n`
+      : [
+          `pong from ${target} (${target}) via DERP(nyc) in 14.2ms`,
+          `pong from ${target} (${target}) via 192.168.1.150:41641 in 2.8ms`
+        ].join('\n') + '\n';
+  } else if (cmd.startsWith('tailscale up')) {
+    if (demo.tailscale) {
+      demo.tailscale.sshEnabled = true;
+      if (demo.tailscale.self) demo.tailscale.self.sshEnabled = true;
+    }
+    stdout = [
+      '[Tailscale] Authenticating node on tailnet-alpha.ts.net...',
+      cmd.includes('--ssh')
+        ? `[Tailscale SSH] Enabled key-free Tailnet SSH server on ${tsSelf.ip}:22 (${tsSelf.magicDns})`
+        : `[Tailscale] Tunnel active on ${tsSelf.ip}`
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('nmap')) {
+    const parts = cmd.split(/\s+/);
+    const target = parts.find((p) => /^\d+\.\d+\.\d+\.\d+$|\.ts\.net$|\.local$/i.test(p)) || (isKali ? '100.88.14.12' : '127.0.0.1');
+    stdout = [
+      `Starting Nmap 7.94SVN ( https://nmap.org ) at ${new Date().toISOString()}`,
+      `Nmap scan report for ${target}`,
+      'Host is up (0.0028s latency).',
+      'Not shown: 45 closed tcp ports (conn-refused)',
+      'PORT      STATE SERVICE VERSION',
+      '22/tcp    open  ssh     OpenSSH 9.2p1 Debian 2+deb12u3 (protocol 2.0)',
+      '80/tcp    open  http    nginx 1.22.1',
+      '1880/tcp  open  http    Node-RED dashboard 4.0.2',
+      '5432/tcp  open  postgres PostgreSQL DB 16.2',
+      '8554/tcp  open  rtsp    libcamera-vid RTSP stream',
+      'Service Info: OS: Linux; CPE: cpe:/o:linux:linux_kernel:6',
+      '',
+      'Nmap done: 1 IP address (1 host up) scanned in 0.84 seconds'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('searchsploit')) {
+    const query = cmd.replace(/^searchsploit\s*/, '').trim() || 'openssh';
+    stdout = [
+      '--------------------------------------------------------------------------- ---------------------------------',
+      ' Exploit Title                                                             |  Path',
+      '--------------------------------------------------------------------------- ---------------------------------',
+      ` Linux Kernel / ${query} - Privilege Audit Reference (Metasploit)          | linux/local/51842.rb`,
+      ` ${query} Remote Service Enumeration & Banner Verification                 | multiple/remote/49210.py`,
+      '--------------------------------------------------------------------------- ---------------------------------'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('nikto')) {
+    stdout = [
+      '- Nikto v2.5.0',
+      '---------------------------------------------------------------------------',
+      `+ Target IP:          ${tsSelf.ip}`,
+      '+ Target Hostname:    ' + tsSelf.magicDns,
+      '+ Target Port:        80',
+      '+ Server:             nginx/1.22.1',
+      '+ /: The anti-clickjacking X-Frame-Options header is not present.',
+      '+ 1 host(s) tested'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('msfconsole')) {
+    stdout = [
+      '=[ metasploit v6.4.12-dev                          ]',
+      '+ -- --=[ 2418 exploits - 1246 auxiliary - 423 post       ]',
+      '+ -- --=[ 1468 payloads - 47 encoders - 11 nops           ]',
+      'msf6 > Workspace connected to PostgreSQL & tailscale0 (100.104.28.64)'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('gobuster')) {
+    stdout = [
+      '===============================================================',
+      'Gobuster v3.6                by OJ Reeves (@TheColonial)',
+      '===============================================================',
+      '/api                  (Status: 200) [Size: 412]',
+      '/assets               (Status: 301) [Size: 178]',
+      '/index.html           (Status: 200) [Size: 18420]',
+      '==============================================================='
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('ufw')) {
+    stdout = [
+      'Status: active',
+      'Logging: on (low)',
+      'Default: deny (incoming), allow (outgoing), disabled (routed)',
+      '',
+      'To                         Action      From',
+      '--                         ------      ----',
+      '22/tcp                     ALLOW IN    100.64.0.0/10              # Tailscale SSH Mesh',
+      '80/tcp                     ALLOW IN    Anywhere',
+      '41641/udp                  ALLOW IN    Anywhere                   # Tailscale WireGuard'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('iptables')) {
+    stdout = [
+      'Chain INPUT (policy ACCEPT 18420 packets, 14M bytes)',
+      ' pkts bytes target     prot opt in          out     source               destination',
+      ' 8412 4120K ts-input   all  --  *           *       0.0.0.0/0            0.0.0.0/0',
+      '',
+      'Chain ts-input (1 references)',
+      ' pkts bytes target     prot opt in          out     source               destination',
+      ' 8412 4120K ACCEPT     all  --  tailscale0  *       100.64.0.0/10        0.0.0.0/0'
+    ].join('\n') + '\n';
+  } else if (cmd.startsWith('ss ')) {
+    stdout = [
+      'Netid State  Recv-Q Send-Q Local Address:Port      Peer Address:Port Process',
+      'udp   UNCONN 0      0      0.0.0.0:41641           0.0.0.0:*         users:(("tailscaled",pid=612,fd=18))',
+      `udp   UNCONN 0      0      ${tsSelf.ip}:53         0.0.0.0:*         users:(("tailscaled",pid=612,fd=21))`,
+      'tcp   LISTEN 0      128    0.0.0.0:22              0.0.0.0:*         users:(("sshd",pid=842,fd=3))',
+      `tcp   LISTEN 0      128    ${tsSelf.ip}:22         0.0.0.0:*         users:(("tailscaled",pid=612,fd=24))`,
+      'tcp   LISTEN 0      511    0.0.0.0:80              0.0.0.0:*         users:(("nginx",pid=1120,fd=6))',
+      isKali
+        ? 'tcp   LISTEN 0      244    127.0.0.1:5432          0.0.0.0:*         users:(("postgres",pid=1244,fd=5))'
+        : 'tcp   LISTEN 0      511    127.0.0.1:1880          0.0.0.0:*         users:(("node-red",pid=1512,fd=19))'
+    ].join('\n') + '\n';
+  } else if (cmd === 'ip route') {
+    stdout = isKali
+      ? [
+          'default via 192.168.122.1 dev eth0 proto dhcp src 192.168.122.45 metric 100',
+          '100.64.0.0/10 dev tailscale0 proto kernel scope link src 100.104.28.64',
+          '10.10.14.0/23 dev tun0 proto kernel scope link src 10.10.14.8',
+          '192.168.122.0/24 dev eth0 proto kernel scope link src 192.168.122.45 metric 100'
+        ].join('\n') + '\n'
+      : [
+          'default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.100 metric 100',
+          '100.64.0.0/10 dev tailscale0 proto kernel scope link src 100.88.14.12',
+          '192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.100 metric 100'
+        ].join('\n') + '\n';
+  } else if (cmd.startsWith('arp')) {
+    stdout = [
+      '? (192.168.1.1) at 00:1a:2b:3c:4d:5e [ether] on eth0',
+      '? (192.168.1.50) at d8:bb:c1:14:22:09 [ether] on eth0',
+      '? (100.88.14.12) at <incomplete> on tailscale0'
+    ].join('\n') + '\n';
+  } else if (cmd === 'ip -br addr show tailscale0') {
+    stdout = `tailscale0       UNKNOWN        ${tsSelf.ip}/32 ${tsSelf.ipv6}/128\n`;
   } else if (cmd === 'uname -a') {
-    stdout = 'Linux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 (2024-05-29) aarch64 GNU/Linux\n';
+    stdout = isKali
+      ? 'Linux kali-vm 6.8.11-amd64 #1 SMP PREEMPT_DYNAMIC Kali 6.8.11-1kali2 (2026-05-20) x86_64 GNU/Linux\n'
+      : 'Linux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 (2024-05-29) aarch64 GNU/Linux\n';
   } else if (cmd === 'uname -r') {
-    stdout = '6.6.31+rpt-rpi-2712\n';
+    stdout = isKali ? '6.8.11-amd64\n' : '6.6.31+rpt-rpi-2712\n';
   } else if (cmd === 'hostname') {
-    stdout = 'raspberrypi\n';
+    stdout = isKali ? 'kali-vm\n' : 'raspberrypi\n';
   } else if (cmd === 'whoami') {
-    stdout = `${session.username || 'pi'}\n`;
+    stdout = `${session.username || (isKali ? 'kali' : 'pi')}\n`;
   } else if (cmd === 'pwd') {
     stdout = `${demo.cwd}\n`;
   } else if (cmd === 'uptime' || cmd === 'uptime -p') {
@@ -1019,15 +1593,24 @@ function executeDemoCommand(session, rawCommand) {
     });
     stdout = lines.join('\n') + '\n';
   } else if (cmd.startsWith('df')) {
-    stdout = [
-      'Filesystem      Size  Used Avail Use% Mounted on',
-      'udev            3.9G     0  3.9G   0% /dev',
-      'tmpfs           805M  9.2M  796M   2% /run',
-      '/dev/mmcblk0p2   59G   15G   42G  25% /',
-      'tmpfs           4.0G   24M  4.0G   1% /dev/shm',
-      '/dev/mmcblk0p1  510M   82M  429M  16% /boot/firmware',
-      'tmpfs           805M   48K  805M   1% /run/user/1000'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          'Filesystem      Size  Used Avail Use% Mounted on',
+          'udev            3.9G     0  3.9G   0% /dev',
+          'tmpfs           796M  1.8M  794M   1% /run',
+          '/dev/sda1        80G   24G   52G  32% /',
+          'tmpfs           3.9G   32M  3.9G   1% /dev/shm',
+          'tmpfs           796M   64K  796M   1% /run/user/1000'
+        ].join('\n') + '\n'
+      : [
+          'Filesystem      Size  Used Avail Use% Mounted on',
+          'udev            3.9G     0  3.9G   0% /dev',
+          'tmpfs           805M  9.2M  796M   2% /run',
+          '/dev/mmcblk0p2   59G   15G   42G  25% /',
+          'tmpfs           4.0G   24M  4.0G   1% /dev/shm',
+          '/dev/mmcblk0p1  510M   82M  429M  16% /boot/firmware',
+          'tmpfs           805M   48K  805M   1% /run/user/1000'
+        ].join('\n') + '\n';
   } else if (cmd.startsWith('free')) {
     stdout = [
       '               total        used        free      shared  buff/cache   available',
@@ -1057,12 +1640,20 @@ function executeDemoCommand(session, rawCommand) {
     );
     stdout = [header, ...rows].join('\n') + '\n';
   } else if (cmd.startsWith('ip ')) {
-    stdout = [
-      'lo               UNKNOWN        127.0.0.1/8 ::1/128',
-      'eth0             UP             192.168.1.100/24 fe80::2ccf:67ff:fe4a:1109/64',
-      'wlan0            UP             192.168.1.105/24 fe80::2ccf:67ff:fe4a:110a/64',
-      'docker0          DOWN           172.17.0.1/16'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          'lo               UNKNOWN        127.0.0.1/8 ::1/128',
+          'eth0             UP             192.168.122.45/24 fe80::5054:ff:fe12:3456/64',
+          'tailscale0       UNKNOWN        100.104.28.64/32 fd7a:115c:a1e0::64/128',
+          'tun0             UNKNOWN        10.10.14.8/23 fe80::a8b1:23ff:fe45:6789/64'
+        ].join('\n') + '\n'
+      : [
+          'lo               UNKNOWN        127.0.0.1/8 ::1/128',
+          'eth0             UP             192.168.1.100/24 fe80::2ccf:67ff:fe4a:1109/64',
+          'wlan0            UP             192.168.1.105/24 fe80::2ccf:67ff:fe4a:110a/64',
+          'tailscale0       UNKNOWN        100.88.14.12/32 fd7a:115c:a1e0::12/128',
+          'docker0          DOWN           172.17.0.1/16'
+        ].join('\n') + '\n';
   } else if (cmd.startsWith('iwconfig')) {
     stdout = [
       'wlan0     IEEE 802.11  ESSID:"PiLab-5GHz"',
@@ -1074,15 +1665,22 @@ function executeDemoCommand(session, rawCommand) {
       '          Rx invalid nwid:0  Rx invalid crypt:0  Rx invalid frag:0'
     ].join('\n') + '\n';
   } else if (cmd.startsWith('dmesg')) {
-    stdout = [
-      '[Thu Nov 12 09:40:01 2026] Booting Linux on physical CPU 0x0000000000 [0x414fd0b1]',
-      '[Thu Nov 12 09:40:01 2026] Machine model: Raspberry Pi 5 Model B Rev 1.0',
-      '[Thu Nov 12 09:40:02 2026] rp1-pcie 1000100000.pcie: PCIe Gen 2 x4 link established',
-      '[Thu Nov 12 09:40:02 2026] gpio-brcmstb 107d508500.gpio: Registered 2 GPIO banks (RP1)',
-      '[Thu Nov 12 09:40:03 2026] raspberrypi-firmware soc:firmware: Attached to firmware from 2024-06-05',
-      '[Thu Nov 12 09:40:03 2026] macb 1f00100000.ethernet eth0: Link is Up - 1Gbps/Full - flow control rx/tx',
-      '[Thu Nov 12 09:40:04 2026] brcmfmac: brcmf_c_preinit_dcmds: Firmware: BCM4345/6 wl0: Apr 15 2024'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          '[Fri Nov 27 09:40:01 2026] Linux version 6.8.11-amd64 (devel@kali.org) (gcc-13 (Debian 13.2.0-24) 13.2.0)',
+          '[Fri Nov 27 09:40:01 2026] DMI: VMware, Inc. VMware Virtual Platform/440BX Desktop Reference Platform',
+          '[Fri Nov 27 09:40:02 2026] wireguard: WireGuard 1.0.0 loaded. See www.wireguard.com for information.',
+          '[Fri Nov 27 09:40:02 2026] tun: Universal TUN/TAP device driver, 1.6 (tailscale0 registered)'
+        ].join('\n') + '\n'
+      : [
+          '[Thu Nov 12 09:40:01 2026] Booting Linux on physical CPU 0x0000000000 [0x414fd0b1]',
+          '[Thu Nov 12 09:40:01 2026] Machine model: Raspberry Pi 5 Model B Rev 1.0',
+          '[Thu Nov 12 09:40:02 2026] rp1-pcie 1000100000.pcie: PCIe Gen 2 x4 link established',
+          '[Thu Nov 12 09:40:02 2026] gpio-brcmstb 107d508500.gpio: Registered 2 GPIO banks (RP1)',
+          '[Thu Nov 12 09:40:03 2026] raspberrypi-firmware soc:firmware: Attached to firmware from 2024-06-05',
+          '[Thu Nov 12 09:40:03 2026] macb 1f00100000.ethernet eth0: Link is Up - 1Gbps/Full - flow control rx/tx',
+          '[Thu Nov 12 09:40:04 2026] brcmfmac: brcmf_c_preinit_dcmds: Firmware: BCM4345/6 wl0: Apr 15 2024'
+        ].join('\n') + '\n';
   } else if (cmd === 'systemctl --failed') {
     const failed = demo.services.filter((s) => s.status === 'failed');
     if (failed.length === 0) {
@@ -1120,37 +1718,55 @@ function executeDemoCommand(session, rawCommand) {
       'Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub'
     ].join('\n') + '\n';
   } else if (cmd === 'lsblk') {
-    stdout = [
-      'NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS',
-      'mmcblk0     179:0    0 59.5G  0 disk ',
-      '├─mmcblk0p1 179:1    0  512M  0 part /boot/firmware',
-      '└─mmcblk0p2 179:2    0   59G  0 part /',
-      'nvme0n1     259:0    0  500G  0 disk ',
-      '└─nvme0n1p1 259:1    0  500G  0 part /mnt/nvme'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          'NAME   MAJ:MIN RM SIZE RO TYPE MOUNTPOINTS',
+          'sda      8:0    0  80G  0 disk ',
+          '├─sda1   8:1    0  78G  0 part /',
+          '└─sda2   8:2    0   2G  0 part [SWAP]'
+        ].join('\n') + '\n'
+      : [
+          'NAME        MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS',
+          'mmcblk0     179:0    0 59.5G  0 disk ',
+          '├─mmcblk0p1 179:1    0  512M  0 part /boot/firmware',
+          '└─mmcblk0p2 179:2    0   59G  0 part /',
+          'nvme0n1     259:0    0  500G  0 disk ',
+          '└─nvme0n1p1 259:1    0  500G  0 part /mnt/nvme'
+        ].join('\n') + '\n';
   } else if (cmd.includes('apt update') || cmd.includes('apt list')) {
-    stdout = [
-      'Hit:1 http://deb.debian.org/debian bookworm InRelease',
-      'Hit:2 http://deb.debian.org/debian-security bookworm-security InRelease',
-      'Hit:3 http://archive.raspberrypi.com/debian bookworm InRelease',
-      'Reading package lists... Done',
-      'Building dependency tree... Done',
-      'Listing... Done',
-      'rpi-eeprom/stable 23.1-1 arm64 [upgradable from: 22.8-1]',
-      'libcamera-apps/stable 1.4.2-1 arm64 [upgradable from: 1.4.0-1]'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          'Hit:1 http://http.kali.org/kali kali-rolling InRelease',
+          'Reading package lists... Done',
+          'Building dependency tree... Done',
+          'Listing... Done',
+          'tailscale/kali-rolling 1.76.6 amd64 [upgradable from: 1.76.1]',
+          'nmap/kali-rolling 7.95+dfsg-1 amd64 [upgradable from: 7.94+git20230807]'
+        ].join('\n') + '\n'
+      : [
+          'Hit:1 http://deb.debian.org/debian bookworm InRelease',
+          'Hit:2 http://deb.debian.org/debian-security bookworm-security InRelease',
+          'Hit:3 http://archive.raspberrypi.com/debian bookworm InRelease',
+          'Reading package lists... Done',
+          'Building dependency tree... Done',
+          'Listing... Done',
+          'rpi-eeprom/stable 23.1-1 arm64 [upgradable from: 22.8-1]',
+          'libcamera-apps/stable 1.4.2-1 arm64 [upgradable from: 1.4.0-1]'
+        ].join('\n') + '\n';
   } else if (cmd === 'cd' || cmd.startsWith('cd ')) {
-    const arg = cmd.slice(2).trim() || '/home/pi';
+    const defaultHome = isKali ? '/home/kali' : '/home/pi';
+    const arg = cmd.slice(2).trim() || defaultHome;
     const nextDir = normalizeRemotePath(arg, demo.cwd);
     const entry = demo.files.get(nextDir);
     if (entry && entry.isDirectory) {
       demo.cwd = nextDir;
     } else {
-      stderr = `bash: cd: ${arg}: No such file or directory\n`;
+      stderr = `${isKali ? 'zsh' : 'bash'}: cd: ${arg}: No such file or directory\n`;
       exitCode = 1;
     }
-  } else if (cmd === 'ls' || cmd.startsWith('ls ')) {
-    const parts = cmd.split(/\s+/).slice(1);
+  } else if (cmd === 'ls' || cmd.startsWith('ls ') || cmd === 'll' || cmd.startsWith('ll ')) {
+    const effectiveCmd = cmd.startsWith('ll') ? 'ls -la ' + cmd.slice(2) : cmd;
+    const parts = effectiveCmd.trim().split(/\s+/).slice(1);
     const flags = parts.filter((p) => p.startsWith('-')).join('');
     const pathArg = parts.find((p) => !p.startsWith('-')) || demo.cwd;
     const targetDir = normalizeRemotePath(pathArg, demo.cwd);
@@ -1168,7 +1784,7 @@ function executeDemoCommand(session, rawCommand) {
       stdout =
         `total ${children.length * 4}\n` +
         children
-          .map((c) => `${c.permissions} 1 ${c.owner.replace(':', ' ')} ${String(c.size).padStart(6, ' ')} Nov 12 09:40 ${c.name}`)
+          .map((c) => `${c.permissions} 1 ${c.owner.replace(':', ' ')} ${String(c.size).padStart(6, ' ')} Nov 27 09:40 ${c.name}`)
           .join('\n') +
         '\n';
     } else {
@@ -1214,23 +1830,44 @@ function executeDemoCommand(session, rawCommand) {
         null,
         2
       ) + '\n';
+    } else if (cmd.includes('mesh_scanner')) {
+      stdout = JSON.stringify(
+        {
+          timestamp: new Date().toISOString(),
+          scanner: 'kali-vm.tailnet.ts.net (100.104.28.64)',
+          tunnel: 'tailscale0 (WireGuard P2P)',
+          peersOnline: 4
+        },
+        null,
+        2
+      ) + '\n';
     } else {
-      stdout = 'Python 3.11.2 (main, Mar 13 2023, 12:18:29) [GCC 12.2.0] on linux\nExecuted cleanly.\n';
+      stdout = 'Python 3.11.8 (main, May 20 2026, 12:18:29) [GCC 13.2.0] on linux\nExecuted cleanly.\n';
     }
   } else if (cmd === 'crontab -l') {
     stdout = demo.cron.join('\n') + '\n';
   } else if (cmd === 'reboot' || cmd === 'shutdown -h now' || cmd === 'poweroff') {
-    stdout = `Broadcast message from pi@raspberrypi on pts/0:\nThe system will ${cmd.includes('reboot') ? 'reboot' : 'power off'} now! (Simulated cleanly)\n`;
+    const hostLabel = isKali ? 'kali@kali-vm' : 'pi@raspberrypi';
+    stdout = `Broadcast message from ${hostLabel} on pts/0:\nThe system will ${cmd.includes('reboot') ? 'reboot' : 'power off'} now! (Simulated cleanly)\n`;
   } else if (cmd === 'help') {
-    stdout = [
-      'PiPulse Studio Interactive Raspberry Pi 5 Shell',
-      'Available built-in commands:',
-      '  vcgencmd measure_temp | get_throttled | measure_clock arm | measure_volts core',
-      '  pinout, pinctrl, ls, ll, cd, pwd, cat, echo, df -h, free -h, top, ps aux',
-      '  ip -br addr, iwconfig, dmesg, lsusb, lsblk, systemctl, python3, clear'
-    ].join('\n') + '\n';
+    stdout = isKali
+      ? [
+          'PiPulse Studio — Kali Linux VM (Tailscale Mesh) Interactive Shell',
+          'Available built-in commands:',
+          '  tailscale status | status --json | ip -4 | netcheck | ping <peer> | up --ssh',
+          '  nmap, searchsploit, nikto, msfconsole, gobuster, ss -tulnp, ufw, iptables',
+          '  ip -br addr, ip route, arp -a, ls, ll, cd, pwd, cat, ps aux, top, systemctl'
+        ].join('\n') + '\n'
+      : [
+          'PiPulse Studio Interactive Raspberry Pi 5 Shell',
+          'Available built-in commands:',
+          '  vcgencmd measure_temp | get_throttled | measure_clock arm | measure_volts core',
+          '  tailscale status | ip -4 | netcheck | ping <peer> | up --ssh',
+          '  pinout, pinctrl, ls, ll, cd, pwd, cat, echo, df -h, free -h, top, ps aux',
+          '  ip -br addr, iwconfig, dmesg, lsusb, lsblk, systemctl, python3, clear'
+        ].join('\n') + '\n';
   } else {
-    stdout = `[raspberrypi] Executed: ${cmd}\n`;
+    stdout = `[${isKali ? 'kali-vm' : 'raspberrypi'}] Executed: ${cmd}\n`;
   }
 
   const durationMs = Math.max(2, Date.now() - start);
@@ -1257,8 +1894,8 @@ function createDemoPreviewServer(localPort, remoteHost, remotePort) {
 <body>
   <div class="card">
     <span class="badge">SSH LOCAL PORT FORWARD ACTIVE</span>
-    <h2>Raspberry Pi 5 Tunnel Preview</h2>
-    <p>Forwarded from Windows <code>127.0.0.1:${localPort}</code> &rarr; Raspberry Pi <code>${remoteHost}:${remotePort}</code></p>
+    <h2>PiPulse Tunnel Preview</h2>
+    <p>Forwarded from Windows <code>127.0.0.1:${localPort}</code> &rarr; Remote Host <code>${remoteHost}:${remotePort}</code></p>
     <p>Request received: <code>${reqStr.split('\r\n')[0] || 'TCP Stream'}</code></p>
   </div>
 </body>
@@ -1296,7 +1933,7 @@ class SshManager {
 
   _ensureDefaultDemoSession() {
     if (!this.sessions.has('demo-pi5')) {
-      const demoState = createInitialDemoState();
+      const demoState = createInitialDemoState('raspberry-pi');
       const session = {
         sessionId: 'demo-pi5',
         profileId: 'demo-pi5',
@@ -1306,6 +1943,10 @@ class SshManager {
         host: 'raspberrypi.local',
         port: 22,
         username: 'pi',
+        osType: 'raspberry-pi',
+        connectionVia: 'lan',
+        tailscaleIp: '100.88.14.12',
+        magicDns: 'raspberrypi-5.tailnet.ts.net',
         connectedAt: Date.now(),
         systemInfo: {
           hostname: 'raspberrypi',
@@ -1314,7 +1955,11 @@ class SshManager {
           kernel: '6.6.31+rpt-rpi-2712',
           arch: 'aarch64',
           ramMb: 8192,
-          cores: 4
+          cores: 4,
+          osType: 'raspberry-pi',
+          connectionVia: 'lan',
+          tailscaleIp: '100.88.14.12',
+          magicDns: 'raspberrypi-5.tailnet.ts.net'
         },
         demoState,
         sftpAdapter: createDemoSftpAdapter(demoState),
@@ -1329,43 +1974,106 @@ class SshManager {
     return this.sessions.get('demo-pi5');
   }
 
+  _buildKaliDemoSession(sessionId = 'demo-kali-ts', profileOrConfig = {}) {
+    const demoState = createInitialDemoState('kali-linux');
+    return {
+      sessionId,
+      profileId: profileOrConfig.id || sessionId,
+      name: profileOrConfig.name || 'Kali Linux VM (Tailscale Mesh Simulator)',
+      connected: true,
+      mode: 'demo',
+      host: profileOrConfig.host || '100.104.28.64',
+      port: Number(profileOrConfig.port) || 22,
+      username: profileOrConfig.username || 'kali',
+      osType: 'kali-linux',
+      connectionVia: 'tailscale',
+      tailscaleIp: profileOrConfig.tailscaleIp || '100.104.28.64',
+      magicDns: profileOrConfig.magicDns || 'kali-vm.tailnet.ts.net',
+      connectedAt: Date.now(),
+      systemInfo: {
+        hostname: 'kali-vm',
+        model: 'VMware Virtual Platform / Kali Linux Rolling VM',
+        os: 'Kali GNU/Linux Rolling (2026.1) x86_64',
+        kernel: '6.8.11-amd64',
+        arch: 'x86_64',
+        ramMb: 8192,
+        cores: 4,
+        osType: 'kali-linux',
+        connectionVia: 'tailscale',
+        tailscaleIp: profileOrConfig.tailscaleIp || '100.104.28.64',
+        magicDns: profileOrConfig.magicDns || 'kali-vm.tailnet.ts.net'
+      },
+      demoState,
+      sftpAdapter: createDemoSftpAdapter(demoState),
+      conn: null,
+      portForwards: new Map()
+    };
+  }
+
   async connect(profileOrConfig = {}) {
+    const reqId = profileOrConfig.sessionId || profileOrConfig.id || '';
+    const reqHost = String(profileOrConfig.host || '').trim();
+    const isKaliTarget =
+      reqId === 'demo-kali-ts' ||
+      profileOrConfig.osType === 'kali-linux' ||
+      profileOrConfig.username === 'kali' ||
+      /kali/i.test(reqHost) ||
+      /kali/i.test(profileOrConfig.name || '') ||
+      reqHost === '100.104.28.64';
+
     const isDemo =
       profileOrConfig.authType === 'demo' ||
       profileOrConfig.mode === 'demo' ||
-      profileOrConfig.host === 'demo' ||
-      profileOrConfig.id === 'demo-pi5' ||
-      (!profileOrConfig.host && !profileOrConfig.authType);
+      reqHost === 'demo' ||
+      reqId === 'demo-pi5' ||
+      reqId === 'demo-kali-ts' ||
+      reqHost === '100.104.28.64' ||
+      reqHost === 'kali-vm.tailnet.ts.net' ||
+      (!reqHost && !profileOrConfig.authType);
 
     if (isDemo) {
-      const sessionId = profileOrConfig.sessionId || profileOrConfig.id || 'demo-pi5';
+      const isKaliDemo = Boolean(isKaliTarget || reqHost.startsWith('100.'));
+      const sessionId = reqId || (isKaliDemo ? 'demo-kali-ts' : 'demo-pi5');
       let session = this.sessions.get(sessionId);
       if (!session) {
-        const demoState = createInitialDemoState();
-        session = {
-          sessionId,
-          profileId: profileOrConfig.id || sessionId,
-          name: profileOrConfig.name || 'Raspberry Pi 5 (Live Simulator)',
-          connected: true,
-          mode: 'demo',
-          host: profileOrConfig.host || 'raspberrypi.local',
-          port: Number(profileOrConfig.port) || 22,
-          username: profileOrConfig.username || 'pi',
-          connectedAt: Date.now(),
-          systemInfo: {
-            hostname: 'raspberrypi',
-            model: 'Raspberry Pi 5 Model B Rev 1.0',
-            os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
-            kernel: '6.6.31+rpt-rpi-2712',
-            arch: 'aarch64',
-            ramMb: 8192,
-            cores: 4
-          },
-          demoState,
-          sftpAdapter: createDemoSftpAdapter(demoState),
-          conn: null,
-          portForwards: new Map()
-        };
+        if (isKaliDemo) {
+          session = this._buildKaliDemoSession(sessionId, profileOrConfig);
+        } else {
+          const demoState = createInitialDemoState('raspberry-pi');
+          const via = profileOrConfig.connectionVia || (isTailscaleHost(reqHost) ? 'tailscale' : 'lan');
+          session = {
+            sessionId,
+            profileId: profileOrConfig.id || sessionId,
+            name: profileOrConfig.name || 'Raspberry Pi 5 (Live Simulator)',
+            connected: true,
+            mode: 'demo',
+            host: reqHost || 'raspberrypi.local',
+            port: Number(profileOrConfig.port) || 22,
+            username: profileOrConfig.username || 'pi',
+            osType: 'raspberry-pi',
+            connectionVia: via,
+            tailscaleIp: profileOrConfig.tailscaleIp || '100.88.14.12',
+            magicDns: profileOrConfig.magicDns || 'raspberrypi-5.tailnet.ts.net',
+            connectedAt: Date.now(),
+            systemInfo: {
+              hostname: 'raspberrypi',
+              model: 'Raspberry Pi 5 Model B Rev 1.0',
+              os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
+              kernel: '6.6.31+rpt-rpi-2712',
+              arch: 'aarch64',
+              ramMb: 8192,
+              cores: 4,
+              osType: 'raspberry-pi',
+              connectionVia: via,
+              tailscaleIp: profileOrConfig.tailscaleIp || '100.88.14.12',
+              magicDns: profileOrConfig.magicDns || 'raspberrypi-5.tailnet.ts.net'
+            },
+            demoState,
+            sftpAdapter: createDemoSftpAdapter(demoState),
+            conn: null,
+            portForwards: new Map()
+          };
+        }
         this.sessions.set(sessionId, session);
       } else {
         session.connected = true;
@@ -1379,19 +2087,29 @@ class SshManager {
         port: session.port,
         username: session.username,
         name: session.name,
+        osType: session.osType,
+        connectionVia: session.connectionVia,
+        tailscaleIp: session.tailscaleIp,
+        magicDns: session.magicDns,
         systemInfo: session.systemInfo
       };
     }
 
-    // Real SSH connection via ssh2.Client
+    // Real SSH connection via ssh2.Client (supports LAN SSH and Tailscale Mesh SSH)
     const conn = new SshClient();
-    const host = profileOrConfig.host || '192.168.1.100';
+    const host = reqHost || '192.168.1.100';
     const port = Number(profileOrConfig.port) || 22;
-    const username = profileOrConfig.username || 'pi';
+    const username = profileOrConfig.username || (isKaliTarget ? 'kali' : 'pi');
     const sessionId =
-      profileOrConfig.sessionId ||
-      profileOrConfig.id ||
+      reqId ||
       `ssh-${crypto.randomBytes(4).toString('hex')}`;
+
+    const connectionVia =
+      profileOrConfig.connectionVia ||
+      (isTailscaleHost(host) || profileOrConfig.authType === 'tailscale-ssh' ? 'tailscale' : 'lan');
+    const initialOsType =
+      profileOrConfig.osType ||
+      (isKaliTarget ? 'kali-linux' : 'raspberry-pi');
 
     const connectConfig = {
       host,
@@ -1401,7 +2119,23 @@ class SshManager {
       keepaliveInterval: 10000
     };
 
-    if (profileOrConfig.authType === 'key' && profileOrConfig.privateKeyPath) {
+    if (profileOrConfig.authType === 'tailscale-ssh') {
+      // Tailscale SSH authenticates over the WireGuard tunnel identity without password,
+      // or via keyboard-interactive / agent / optional fallback credentials if configured.
+      connectConfig.tryKeyboard = true;
+      if (process.env.SSH_AUTH_SOCK) {
+        connectConfig.agent = process.env.SSH_AUTH_SOCK;
+      }
+      if (profileOrConfig.privateKeyPath && fs.existsSync(profileOrConfig.privateKeyPath)) {
+        connectConfig.privateKey = fs.readFileSync(profileOrConfig.privateKeyPath);
+        if (profileOrConfig.passphrase) connectConfig.passphrase = profileOrConfig.passphrase;
+      } else if (profileOrConfig.privateKey) {
+        connectConfig.privateKey = profileOrConfig.privateKey;
+        if (profileOrConfig.passphrase) connectConfig.passphrase = profileOrConfig.passphrase;
+      } else {
+        connectConfig.password = profileOrConfig.password || '';
+      }
+    } else if (profileOrConfig.authType === 'key' && profileOrConfig.privateKeyPath) {
       connectConfig.privateKey = fs.readFileSync(profileOrConfig.privateKeyPath);
       if (profileOrConfig.passphrase) {
         connectConfig.passphrase = profileOrConfig.passphrase;
@@ -1413,7 +2147,12 @@ class SshManager {
       }
     } else {
       connectConfig.password = profileOrConfig.password || '';
+      connectConfig.tryKeyboard = true;
     }
+
+    conn.on('keyboard-interactive', (name, instructions, instructionsLang, prompts, finish) => {
+      finish((prompts || []).map(() => profileOrConfig.password || ''));
+    });
 
     await new Promise((resolve, reject) => {
       let settled = false;
@@ -1432,6 +2171,7 @@ class SshManager {
       conn.connect(connectConfig);
     });
 
+    const defaultHome = username === 'root' ? '/root' : `/home/${username}`;
     const session = {
       sessionId,
       profileId: profileOrConfig.id || sessionId,
@@ -1441,13 +2181,21 @@ class SshManager {
       host,
       port,
       username,
+      osType: initialOsType,
+      connectionVia,
+      tailscaleIp: isTailscaleHost(host) && host.startsWith('100.') ? host : (profileOrConfig.tailscaleIp || ''),
+      magicDns: host.endsWith('.ts.net') ? host : (profileOrConfig.magicDns || ''),
       connectedAt: Date.now(),
       systemInfo: {
         hostname: host,
-        model: 'Raspberry Pi (SSH)',
+        model: initialOsType === 'kali-linux' ? 'Kali Linux VM (SSH)' : 'Raspberry Pi (SSH)',
         os: 'Linux',
         kernel: '',
-        arch: ''
+        arch: '',
+        osType: initialOsType,
+        connectionVia,
+        tailscaleIp: isTailscaleHost(host) && host.startsWith('100.') ? host : (profileOrConfig.tailscaleIp || ''),
+        magicDns: host.endsWith('.ts.net') ? host : (profileOrConfig.magicDns || '')
       },
       demoState: null,
       conn,
@@ -1455,7 +2203,7 @@ class SshManager {
       portForwards: new Map()
     };
 
-    session.sftpAdapter = createRealSftpAdapter(conn, (cmd) => this.execCommand(sessionId, cmd));
+    session.sftpAdapter = createRealSftpAdapter(conn, (cmd) => this.execCommand(sessionId, cmd), defaultHome);
 
     conn.on('close', () => {
       session.connected = false;
@@ -1467,13 +2215,35 @@ class SshManager {
     try {
       const probe = await this.execCommand(
         sessionId,
-        'hostname; uname -r; uname -m; cat /proc/device-tree/model 2>/dev/null || echo "Raspberry Pi"'
+        [
+          'hostname',
+          'uname -r',
+          'uname -m',
+          '(cat /proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo "Linux Host")',
+          '(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || echo "Linux")',
+          '(tailscale ip -4 2>/dev/null || echo "")'
+        ].join('; ')
       );
-      const lines = (probe.stdout || '').split(/\r?\n/).map((s) => s.replace(/\0/g, '').trim()).filter(Boolean);
+      const lines = (probe.stdout || '').split(/\r?\n/).map((s) => s.replace(/\0/g, '').trim());
       if (lines[0]) session.systemInfo.hostname = lines[0];
       if (lines[1]) session.systemInfo.kernel = lines[1];
       if (lines[2]) session.systemInfo.arch = lines[2];
       if (lines[3]) session.systemInfo.model = lines[3];
+      if (lines[4]) session.systemInfo.os = lines[4];
+      if (lines[5] && /^100\./.test(lines[5])) {
+        session.tailscaleIp = lines[5];
+        session.systemInfo.tailscaleIp = lines[5];
+      }
+
+      const osCombined = `${session.systemInfo.os} ${session.systemInfo.model} ${session.systemInfo.hostname}`.toLowerCase();
+      if (osCombined.includes('kali')) {
+        session.osType = 'kali-linux';
+      } else if (osCombined.includes('raspberry') || osCombined.includes('raspbian')) {
+        session.osType = 'raspberry-pi';
+      } else if (!profileOrConfig.osType) {
+        session.osType = 'linux-vm';
+      }
+      session.systemInfo.osType = session.osType;
     } catch (_) {}
 
     return {
@@ -1484,6 +2254,10 @@ class SshManager {
       port: session.port,
       username: session.username,
       name: session.name,
+      osType: session.osType,
+      connectionVia: session.connectionVia,
+      tailscaleIp: session.tailscaleIp,
+      magicDns: session.magicDns,
       systemInfo: session.systemInfo
     };
   }
@@ -1519,6 +2293,11 @@ class SshManager {
     if (sessionId && this.sessions.has(sessionId)) {
       return this.sessions.get(sessionId);
     }
+    if (sessionId === 'demo-kali-ts') {
+      const kaliSession = this._buildKaliDemoSession('demo-kali-ts');
+      this.sessions.set('demo-kali-ts', kaliSession);
+      return kaliSession;
+    }
     if (this.activeSessionId && this.sessions.has(this.activeSessionId)) {
       return this.sessions.get(this.activeSessionId);
     }
@@ -1539,6 +2318,10 @@ class SshManager {
       host: s.host,
       port: s.port,
       username: s.username,
+      osType: s.osType || (s.systemInfo && s.systemInfo.osType) || 'raspberry-pi',
+      connectionVia: s.connectionVia || (s.systemInfo && s.systemInfo.connectionVia) || 'lan',
+      tailscaleIp: s.tailscaleIp || (s.systemInfo && s.systemInfo.tailscaleIp) || '',
+      magicDns: s.magicDns || (s.systemInfo && s.systemInfo.magicDns) || '',
       connectedAt: s.connectedAt,
       systemInfo: s.systemInfo
     }));
@@ -1615,21 +2398,33 @@ class SshManager {
     if (session.mode === 'demo' || !session.conn) {
       let lineBuffer = '';
       let closed = false;
+      const isKali = session.osType === 'kali-linux' || session.username === 'kali';
 
       const getPrompt = () => {
         const cwd = session.demoState.cwd;
+        if (isKali) {
+          const shortCwd = cwd === '/home/kali' ? '~' : cwd.startsWith('/home/kali/') ? '~/' + cwd.slice(11) : cwd;
+          return `\x1b[1;36mkali@kali-vm\x1b[0m:\x1b[1;31m${shortCwd}\x1b[0m $ `;
+        }
         const shortCwd = cwd === '/home/pi' ? '~' : cwd.startsWith('/home/pi/') ? '~/' + cwd.slice(9) : cwd;
         return `\x1b[1;32mpi@raspberrypi\x1b[0m:\x1b[1;34m${shortCwd}\x1b[0m $ `;
       };
 
       setTimeout(() => {
         if (closed) return;
-        const banner = [
-          '\x1b[1;36mLinux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 aarch64\x1b[0m',
-          '\x1b[0;37mRaspberry Pi 5 Model B Rev 1.0 • 8GB LPDDR4X • PiPulse Interactive PTY Shell\x1b[0m',
-          `Last login: ${new Date().toUTCString()} from 192.168.1.50`,
-          ''
-        ].join('\r\n');
+        const banner = isKali
+          ? [
+              '\x1b[1;36mLinux kali-vm 6.8.11-amd64 #1 SMP PREEMPT_DYNAMIC Kali 6.8.11-1kali2 (2026.1) x86_64\x1b[0m',
+              '\x1b[0;37mKali GNU/Linux Rolling • Tailscale Mesh VPN (100.104.28.64 / kali-vm.tailnet.ts.net)\x1b[0m',
+              `Last login: ${new Date().toUTCString()} from 100.64.10.5 via tailscale0 (WireGuard P2P)`,
+              ''
+            ].join('\r\n')
+          : [
+              '\x1b[1;36mLinux raspberrypi 6.6.31+rpt-rpi-2712 #1 SMP PREEMPT Debian 1:6.6.31-1+rpt1 aarch64\x1b[0m',
+              '\x1b[0;37mRaspberry Pi 5 Model B Rev 1.0 • 8GB LPDDR4X • Tailscale 100.88.14.12 • PiPulse PTY Shell\x1b[0m',
+              `Last login: ${new Date().toUTCString()} from 192.168.1.50`,
+              ''
+            ].join('\r\n');
         emitData(banner + '\r\n' + getPrompt());
       }, 15);
 
@@ -1641,11 +2436,9 @@ class SshManager {
           for (let i = 0; i < str.length; i++) {
             const ch = str[i];
             if (ch === '\x03') {
-              // Ctrl+C
               lineBuffer = '';
               emitData('^C\r\n' + getPrompt());
             } else if (ch === '\x0c') {
-              // Ctrl+L
               emitData('\x1b[2J\x1b[H' + getPrompt() + lineBuffer);
             } else if (ch === '\r' || ch === '\n') {
               if (ch === '\n' && i > 0 && str[i - 1] === '\r') {

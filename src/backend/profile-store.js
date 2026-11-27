@@ -12,8 +12,12 @@ const DEFAULT_PROFILES = [
     id: 'demo-pi5',
     name: 'Raspberry Pi 5 (Live Simulator)',
     host: 'raspberrypi.local',
+    tailscaleIp: '100.88.14.12',
+    magicDns: 'raspberrypi-5.tailnet.ts.net',
     port: 22,
     username: 'pi',
+    osType: 'raspberry-pi',
+    connectionVia: 'lan',
     authType: 'demo',
     password: '',
     privateKeyPath: '',
@@ -23,11 +27,51 @@ const DEFAULT_PROFILES = [
     lastConnected: Date.now()
   },
   {
+    id: 'demo-kali-ts',
+    name: 'Kali Linux VM (Tailscale Mesh Simulator)',
+    host: '100.104.28.64',
+    tailscaleIp: '100.104.28.64',
+    magicDns: 'kali-vm.tailnet.ts.net',
+    port: 22,
+    username: 'kali',
+    osType: 'kali-linux',
+    connectionVia: 'tailscale',
+    authType: 'demo',
+    password: '',
+    privateKeyPath: '',
+    passphrase: '',
+    defaultRemotePath: '/home/kali',
+    color: '#06b6d4',
+    lastConnected: null
+  },
+  {
+    id: 'real-kali-ts',
+    name: 'My Kali VM (Tailscale 100.x.y.z)',
+    host: '100.100.100.100',
+    tailscaleIp: '100.100.100.100',
+    magicDns: 'kali.tailnet.ts.net',
+    port: 22,
+    username: 'kali',
+    osType: 'kali-linux',
+    connectionVia: 'tailscale',
+    authType: 'password',
+    password: '',
+    privateKeyPath: '',
+    passphrase: '',
+    defaultRemotePath: '/home/kali',
+    color: '#8b5cf6',
+    lastConnected: null
+  },
+  {
     id: 'local-pi',
-    name: 'My Raspberry Pi (SSH)',
+    name: 'My Raspberry Pi (SSH / Tailscale)',
     host: '192.168.1.100',
+    tailscaleIp: '',
+    magicDns: '',
     port: 22,
     username: 'pi',
+    osType: 'raspberry-pi',
+    connectionVia: 'lan',
     authType: 'password',
     password: '',
     privateKeyPath: '',
@@ -191,6 +235,98 @@ const DEFAULT_SNIPPETS = [
     description: 'Safely restart the Raspberry Pi operating system',
     icon: 'refresh-cw',
     sudo: true
+  },
+  // Tailscale Mesh Snippets
+  {
+    id: 'snip-ts-status',
+    title: 'Tailscale Mesh Status',
+    command: 'tailscale status',
+    category: 'Tailscale Mesh',
+    description: 'Show all Tailnet mesh peers, Tailscale IPs, and direct/DERP relay paths',
+    icon: 'share-2',
+    sudo: false
+  },
+  {
+    id: 'snip-ts-ip',
+    title: 'Tailscale IPv4 Address',
+    command: 'tailscale ip -4',
+    category: 'Tailscale Mesh',
+    description: "Display this machine's Tailscale IPv4 address (100.x.y.z)",
+    icon: 'globe',
+    sudo: false
+  },
+  {
+    id: 'snip-ts-netcheck',
+    title: 'Tailscale DERP & NAT Netcheck',
+    command: 'tailscale netcheck',
+    category: 'Tailscale Mesh',
+    description: 'Analyze UDP/STUN/DERP mesh connectivity and nearest relay latency',
+    icon: 'activity',
+    sudo: false
+  },
+  {
+    id: 'snip-ts-ssh',
+    title: 'Enable Tailscale SSH Server',
+    command: 'sudo tailscale up --ssh',
+    category: 'Tailscale Mesh',
+    description: 'Enable Tailscale SSH server on remote host for key-free Tailnet auth',
+    icon: 'shield',
+    sudo: true
+  },
+  {
+    id: 'snip-ts-iface',
+    title: 'Tailscale0 WireGuard Interface',
+    command: 'ip -br addr show tailscale0',
+    category: 'Tailscale Mesh',
+    description: 'Inspect Tailscale WireGuard tunnel interface status',
+    icon: 'lock',
+    sudo: false
+  },
+  // Kali & NetSec Snippets
+  {
+    id: 'snip-kali-nmap',
+    title: 'Nmap Quick Service Audit',
+    command: 'nmap -sV -T4 --top-ports 50 127.0.0.1',
+    category: 'Kali & NetSec',
+    description: 'Quick Nmap top-50 service & version scan',
+    icon: 'crosshair',
+    sudo: false
+  },
+  {
+    id: 'snip-kali-sockets',
+    title: 'Audit Listening TCP/UDP Sockets',
+    command: 'ss -tulnp',
+    category: 'Kali & NetSec',
+    description: 'Audit all listening TCP/UDP sockets and owning processes',
+    icon: 'server',
+    sudo: false
+  },
+  {
+    id: 'snip-kali-routes',
+    title: 'Routing Table & ARP Neighbors',
+    command: 'ip route && arp -a',
+    category: 'Kali & NetSec',
+    description: 'Inspect routing table and local ARP neighbors',
+    icon: 'git-branch',
+    sudo: false
+  },
+  {
+    id: 'snip-kali-firewall',
+    title: 'Firewall & Iptables Audit',
+    command: 'sudo ufw status verbose || sudo iptables -L -n -v',
+    category: 'Kali & NetSec',
+    description: 'Check active firewall rules and packet counters',
+    icon: 'shield',
+    sudo: true
+  },
+  {
+    id: 'snip-kali-fingerprint',
+    title: 'Kernel & OS Distro Fingerprint',
+    command: 'uname -a && cat /etc/os-release',
+    category: 'Kali & NetSec',
+    description: 'Inspect kernel and OS distribution fingerprint',
+    icon: 'cpu',
+    sudo: false
   }
 ];
 
@@ -223,21 +359,86 @@ function writeJsonFile(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
 }
 
-// Initialize files on module load
-ensureDataDir();
-if (!fs.existsSync(PROFILES_FILE)) {
-  writeJsonFile(PROFILES_FILE, DEFAULT_PROFILES);
-}
-if (!fs.existsSync(SNIPPETS_FILE)) {
-  writeJsonFile(SNIPPETS_FILE, DEFAULT_SNIPPETS);
-}
-if (!fs.existsSync(HISTORY_FILE)) {
-  writeJsonFile(HISTORY_FILE, []);
+function normalizeProfileObject(profile, existing = {}) {
+  const host = profile.host || existing.host || 'raspberrypi.local';
+  const username = profile.username || existing.username || (profile.osType === 'kali-linux' ? 'kali' : 'pi');
+  const isTailscaleHost = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /\.ts\.net$/i.test(host);
+  const connectionVia =
+    profile.connectionVia ||
+    existing.connectionVia ||
+    (isTailscaleHost || profile.authType === 'tailscale-ssh' ? 'tailscale' : 'lan');
+  const osType =
+    profile.osType ||
+    existing.osType ||
+    (username === 'kali' || /kali/i.test(host) || /kali/i.test(profile.name || '') ? 'kali-linux' : 'raspberry-pi');
+  const defaultHome = osType === 'kali-linux' || username === 'kali' ? `/home/${username || 'kali'}` : `/home/${username || 'pi'}`;
+
+  return {
+    id: profile.id || existing.id || `pi-${crypto.randomBytes(4).toString('hex')}`,
+    name: profile.name || existing.name || host || 'Raspberry Pi',
+    host,
+    port: Number(profile.port || existing.port) || 22,
+    username,
+    authType: profile.authType || existing.authType || 'password',
+    connectionVia,
+    osType,
+    tailscaleIp:
+      profile.tailscaleIp !== undefined
+        ? profile.tailscaleIp
+        : existing.tailscaleIp !== undefined
+        ? existing.tailscaleIp
+        : isTailscaleHost && /^100\./.test(host)
+        ? host
+        : '',
+    magicDns:
+      profile.magicDns !== undefined
+        ? profile.magicDns
+        : existing.magicDns !== undefined
+        ? existing.magicDns
+        : /\.ts\.net$/i.test(host)
+        ? host
+        : '',
+    password: profile.password !== undefined ? profile.password : (existing.password || ''),
+    privateKeyPath: profile.privateKeyPath !== undefined ? profile.privateKeyPath : (existing.privateKeyPath || ''),
+    passphrase: profile.passphrase !== undefined ? profile.passphrase : (existing.passphrase || ''),
+    defaultRemotePath: profile.defaultRemotePath || existing.defaultRemotePath || defaultHome,
+    color: profile.color || existing.color || (osType === 'kali-linux' ? '#06b6d4' : '#10b981'),
+    lastConnected: profile.lastConnected !== undefined ? profile.lastConnected : (existing.lastConnected ?? null)
+  };
 }
 
 function getProfiles() {
   const list = readJsonFile(PROFILES_FILE, DEFAULT_PROFILES);
-  return Array.isArray(list) ? list : DEFAULT_PROFILES;
+  const profiles = Array.isArray(list) ? list : [...DEFAULT_PROFILES];
+  let dirty = false;
+
+  // Ensure all required default profiles exist and have extended Tailscale/Kali fields
+  for (const def of DEFAULT_PROFILES) {
+    const idx = profiles.findIndex((p) => p && p.id === def.id);
+    if (idx === -1) {
+      profiles.push({ ...def });
+      dirty = true;
+    } else {
+      const curr = profiles[idx];
+      if (!curr.osType || !curr.connectionVia || (def.tailscaleIp && !curr.tailscaleIp)) {
+        profiles[idx] = {
+          ...def,
+          ...curr,
+          osType: curr.osType || def.osType,
+          connectionVia: curr.connectionVia || def.connectionVia,
+          tailscaleIp: curr.tailscaleIp || def.tailscaleIp || '',
+          magicDns: curr.magicDns || def.magicDns || ''
+        };
+        dirty = true;
+      }
+    }
+  }
+
+  const normalizedList = profiles.map((p) => normalizeProfileObject(p, p));
+  if (dirty) {
+    writeJsonFile(PROFILES_FILE, normalizedList);
+  }
+  return normalizedList;
 }
 
 function saveProfile(profile) {
@@ -247,24 +448,12 @@ function saveProfile(profile) {
   const profiles = getProfiles();
   const id = profile.id || `pi-${crypto.randomBytes(4).toString('hex')}`;
   const idx = profiles.findIndex((p) => p.id === id);
+  const existing = idx >= 0 ? profiles[idx] : {};
 
-  const normalized = {
-    id,
-    name: profile.name || profile.host || 'Raspberry Pi',
-    host: profile.host || 'raspberrypi.local',
-    port: Number(profile.port) || 22,
-    username: profile.username || 'pi',
-    authType: profile.authType || 'password',
-    password: profile.password !== undefined ? profile.password : (idx >= 0 ? profiles[idx].password : ''),
-    privateKeyPath: profile.privateKeyPath !== undefined ? profile.privateKeyPath : (idx >= 0 ? profiles[idx].privateKeyPath : ''),
-    passphrase: profile.passphrase !== undefined ? profile.passphrase : (idx >= 0 ? profiles[idx].passphrase : ''),
-    defaultRemotePath: profile.defaultRemotePath || (idx >= 0 ? profiles[idx].defaultRemotePath : '/home/pi') || '/home/pi',
-    color: profile.color || (idx >= 0 ? profiles[idx].color : '#10b981') || '#10b981',
-    lastConnected: profile.lastConnected !== undefined ? profile.lastConnected : (idx >= 0 ? profiles[idx].lastConnected : null)
-  };
+  const normalized = normalizeProfileObject({ ...profile, id }, existing);
 
   if (idx >= 0) {
-    profiles[idx] = { ...profiles[idx], ...normalized };
+    profiles[idx] = { ...existing, ...normalized };
   } else {
     profiles.push(normalized);
   }
@@ -281,7 +470,21 @@ function deleteProfile(id) {
 
 function getSnippets() {
   const list = readJsonFile(SNIPPETS_FILE, DEFAULT_SNIPPETS);
-  return Array.isArray(list) ? list : DEFAULT_SNIPPETS;
+  const snippets = Array.isArray(list) ? list : [...DEFAULT_SNIPPETS];
+  let dirty = false;
+
+  for (const def of DEFAULT_SNIPPETS) {
+    const exists = snippets.some((s) => s && (s.id === def.id || s.command === def.command));
+    if (!exists) {
+      snippets.push({ ...def });
+      dirty = true;
+    }
+  }
+
+  if (dirty) {
+    writeJsonFile(SNIPPETS_FILE, snippets);
+  }
+  return snippets;
 }
 
 function saveSnippet(snippet) {
@@ -346,6 +549,14 @@ function addHistory(entry) {
 function clearHistory() {
   writeJsonFile(HISTORY_FILE, []);
   return [];
+}
+
+// Initialize and seed files on module load
+ensureDataDir();
+getProfiles();
+getSnippets();
+if (!fs.existsSync(HISTORY_FILE)) {
+  writeJsonFile(HISTORY_FILE, []);
 }
 
 module.exports = {
