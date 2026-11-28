@@ -1183,18 +1183,182 @@
       PiApp.refreshSecurityStatus();
     },
 
+    async copySecretText(value, successMsg = 'Copied to clipboard') {
+      if (!value) {
+        PiApp.toast('Nothing to copy', 'warn');
+        return false;
+      }
+      try {
+        await navigator.clipboard.writeText(value);
+        PiApp.toast(successMsg, 'success');
+        return true;
+      } catch {
+        const tmp = document.createElement('textarea');
+        tmp.value = value;
+        tmp.setAttribute('readonly', '');
+        tmp.style.position = 'fixed';
+        tmp.style.opacity = '0';
+        document.body.appendChild(tmp);
+        tmp.select();
+        const copied = document.execCommand?.('copy');
+        document.body.removeChild(tmp);
+        if (copied) {
+          PiApp.toast(successMsg, 'success');
+          return true;
+        }
+        PiApp.toast('Failed to copy to clipboard', 'error');
+        return false;
+      }
+    },
+
+    toggleMaskedFingerprint(el, btn, maskedText) {
+      if (!el) return;
+      const isRevealed = el.dataset.revealed === 'true';
+      const secretVal = el.dataset.secretValue || '';
+      if (isRevealed) {
+        el.dataset.revealed = 'false';
+        el.textContent = maskedText;
+        if (el.hasAttribute('title')) el.setAttribute('title', 'Hidden SHA-256 fingerprint');
+        if (btn) btn.textContent = '👁️ View';
+      } else {
+        el.dataset.revealed = 'true';
+        el.textContent = secretVal || maskedText;
+        if (el.hasAttribute('title')) el.setAttribute('title', secretVal);
+        if (btn) btn.textContent = '🙈 Hide';
+      }
+    },
+
+    hideVaultSecretPill(pill, btn) {
+      if (!pill) return;
+      if (pill._hideTimer) {
+        clearTimeout(pill._hideTimer);
+        pill._hideTimer = null;
+      }
+      pill.dataset.revealed = 'false';
+      delete pill.dataset.revealedValue;
+      pill.classList.remove('revealed');
+      pill.textContent = '•••••••••••• (AES-256-GCM)';
+      if (btn) btn.textContent = '👁️ View';
+    },
+
+    async revealVaultSecret(profileId) {
+      const res = await PiApp.api('/api/security/reveal-secret', {
+        method: 'POST',
+        body: { profileId }
+      });
+      const secret = res?.secret || res?.password || res?.passphrase || res?.value || '';
+      if (!secret) {
+        throw new Error(res?.error || 'No secret returned by vault');
+      }
+      return String(secret);
+    },
+
+    renderVaultSecretsTable(vaultEntries) {
+      const vaultCountBadge = document.getElementById('vault-secrets-count-badge');
+      const vaultTbody = document.getElementById('vault-secrets-tbody');
+      if (vaultCountBadge) {
+        vaultCountBadge.textContent = `${vaultEntries.length} encrypted secret${vaultEntries.length === 1 ? '' : 's'}`;
+      }
+      if (!vaultTbody) return;
+
+      if (!vaultEntries.length) {
+        vaultTbody.innerHTML = `<tr><td colspan="4" class="empty-cell">No saved passwords or key passphrases in the AES-256-GCM vault yet.</td></tr>`;
+        return;
+      }
+
+      vaultTbody.innerHTML = vaultEntries
+        .map((entry) => {
+          const profileId = entry.profileId || entry.id || '';
+          const hostLabel = entry.port ? `${entry.host || 'unknown'}:${entry.port}` : (entry.host || 'unknown');
+          const profileLabel = entry.name ? `${entry.name} (${hostLabel})` : hostLabel;
+          const username = entry.username || 'pi';
+          return `
+            <tr>
+              <td style="font-weight:700;color:#f8fafc;">${PiApp.escapeHtml(profileLabel)}</td>
+              <td class="mono">${PiApp.escapeHtml(username)}</td>
+              <td>
+                <span class="vault-secret-pill" data-vault-secret="${PiApp.escapeHtml(profileId)}" data-revealed="false">•••••••••••• (AES-256-GCM)</span>
+              </td>
+              <td>
+                <div class="fp-secret-actions">
+                  <button type="button" class="btn btn-xs" data-toggle-vault-secret="${PiApp.escapeHtml(profileId)}">👁️ View</button>
+                  <button type="button" class="btn btn-xs" data-copy-vault-secret="${PiApp.escapeHtml(profileId)}">📋 Copy</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      vaultTbody.querySelectorAll('[data-toggle-vault-secret]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const profileId = btn.getAttribute('data-toggle-vault-secret');
+          const row = btn.closest('tr');
+          const pill = row?.querySelector('[data-vault-secret]');
+          if (!profileId || !pill) return;
+
+          if (pill.dataset.revealed === 'true') {
+            PiApp.hideVaultSecretPill(pill, btn);
+            return;
+          }
+
+          btn.disabled = true;
+          try {
+            const secret = await PiApp.revealVaultSecret(profileId);
+            pill.dataset.revealed = 'true';
+            pill.dataset.revealedValue = secret;
+            pill.classList.add('revealed');
+            pill.textContent = secret;
+            btn.textContent = '🙈 Hide';
+            if (pill._hideTimer) clearTimeout(pill._hideTimer);
+            pill._hideTimer = setTimeout(() => {
+              PiApp.hideVaultSecretPill(pill, btn);
+            }, 15000);
+          } catch (err) {
+            PiApp.toast(`Failed to reveal secret: ${err.message}`, 'error');
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      vaultTbody.querySelectorAll('[data-copy-vault-secret]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const profileId = btn.getAttribute('data-copy-vault-secret');
+          const row = btn.closest('tr');
+          const pill = row?.querySelector('[data-vault-secret]');
+          if (!profileId || !pill) return;
+
+          btn.disabled = true;
+          try {
+            const secret =
+              pill.dataset.revealed === 'true' && pill.dataset.revealedValue
+                ? pill.dataset.revealedValue
+                : await PiApp.revealVaultSecret(profileId);
+            await PiApp.copySecretText(secret, 'Secret copied to clipboard');
+          } catch (err) {
+            PiApp.toast(`Failed to copy secret: ${err.message}`, 'error');
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+    },
+
     async refreshSecurityStatus() {
       const gradeEl = document.getElementById('security-posture-grade');
       const summaryEl = document.getElementById('security-posture-summary');
       const scoreBadge = document.getElementById('sec-badge-score');
       const loopbackBadge = document.getElementById('sec-badge-loopback');
       const fpEl = document.getElementById('sec-session-fingerprint');
+      const fpToggleBtn = document.getElementById('btn-toggle-session-fp');
       const cipherEl = document.getElementById('sec-session-cipher');
       const kexEl = document.getElementById('sec-session-kex');
       const vaultEl = document.getElementById('sec-session-vault');
       const statusBadge = document.getElementById('sec-session-status-badge');
       const countBadge = document.getElementById('known-hosts-count-badge');
       const tbody = document.getElementById('known-hosts-tbody');
+      const vaultTbody = document.getElementById('vault-secrets-tbody');
 
       try {
         const sid = PiApp.state.sessionId || '';
@@ -1202,6 +1366,7 @@
         const posture = res.posture || {};
         const sec = res.sessionSecurity || PiApp.state.activeSession?.securityInfo || {};
         const knownHosts = Array.isArray(res.knownHosts) ? res.knownHosts : [];
+        const vaultEntries = Array.isArray(res.vaultEntries) ? res.vaultEntries : [];
 
         if (gradeEl) {
           gradeEl.textContent = `🛡️ ${posture.score || 'A+ (Hardened)'} — Local & SSH Security Architecture`;
@@ -1223,7 +1388,14 @@
           ? 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK'
           : 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k';
 
-        if (fpEl) fpEl.textContent = sec.fingerprint || defaultFp;
+        if (fpEl) {
+          fpEl.dataset.secretValue = sec.fingerprint || defaultFp;
+          fpEl.dataset.revealed = 'false';
+          fpEl.textContent = 'SHA256:••••••••••••••••••••••••••••••••••••';
+        }
+        if (fpToggleBtn) {
+          fpToggleBtn.textContent = '👁️ View';
+        }
         if (cipherEl) {
           cipherEl.textContent =
             sec.sshCipher || (isKali ? 'WireGuard ChaCha20-Poly1305 + SSH-2.0' : 'chacha20-poly1305@openssh.com');
@@ -1254,7 +1426,15 @@
                   <tr>
                     <td class="mono" style="font-weight:700;color:#f8fafc;">${PiApp.escapeHtml(hostPort)}</td>
                     <td><span class="badge badge-cyan">${PiApp.escapeHtml(algo)}</span></td>
-                    <td><span class="fp-code-pill" title="${PiApp.escapeHtml(fp)}">${PiApp.escapeHtml(fp)}</span></td>
+                    <td>
+                      <div class="fp-secret-row">
+                        <span class="fp-code-pill" data-kh-fp data-secret-value="${PiApp.escapeHtml(fp)}" data-revealed="false" title="Hidden SHA-256 fingerprint">SHA256:••••••••••••••••••••••••</span>
+                        <div class="fp-secret-actions">
+                          <button type="button" class="btn btn-xs" data-toggle-kh-fp>👁️ View</button>
+                          <button type="button" class="btn btn-xs" data-copy-kh-fp>📋 Copy</button>
+                        </div>
+                      </div>
+                    </td>
                     <td><span class="badge badge-emerald">🛡️ ${PiApp.escapeHtml(statusText.toUpperCase())}</span></td>
                     <td>
                       <button type="button" class="btn btn-xs btn-danger" data-revoke-known-host="${PiApp.escapeHtml(kh.id || hostPort)}">
@@ -1265,6 +1445,20 @@
                 `;
               })
               .join('');
+
+            tbody.querySelectorAll('[data-toggle-kh-fp]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const pill = btn.closest('.fp-secret-row')?.querySelector('[data-kh-fp]');
+                PiApp.toggleMaskedFingerprint(pill, btn, 'SHA256:••••••••••••••••••••••••');
+              });
+            });
+
+            tbody.querySelectorAll('[data-copy-kh-fp]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const pill = btn.closest('.fp-secret-row')?.querySelector('[data-kh-fp]');
+                PiApp.copySecretText(pill?.dataset.secretValue || '', 'Host key fingerprint copied to clipboard');
+              });
+            });
 
             tbody.querySelectorAll('[data-revoke-known-host]').forEach((btn) => {
               btn.addEventListener('click', async () => {
@@ -1285,9 +1479,14 @@
             });
           }
         }
+
+        PiApp.renderVaultSecretsTable(vaultEntries);
       } catch (err) {
         if (tbody) {
           tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Security status check: ${PiApp.escapeHtml(err.message)}</td></tr>`;
+        }
+        if (vaultTbody) {
+          vaultTbody.innerHTML = `<tr><td colspan="4" class="empty-cell">Vault status check: ${PiApp.escapeHtml(err.message)}</td></tr>`;
         }
       }
     },
@@ -1825,6 +2024,14 @@
       document.getElementById('btn-tailscale-mesh')?.addEventListener('click', () => PiApp.openTailscaleStudio());
       document.getElementById('btn-security-shield')?.addEventListener('click', () => PiApp.openSecurityModal());
       document.getElementById('btn-refresh-security')?.addEventListener('click', () => PiApp.refreshSecurityStatus());
+      document.getElementById('btn-toggle-session-fp')?.addEventListener('click', (e) => {
+        const fpEl = document.getElementById('sec-session-fingerprint');
+        PiApp.toggleMaskedFingerprint(fpEl, e.currentTarget, 'SHA256:••••••••••••••••••••••••••••••••••••');
+      });
+      document.getElementById('btn-copy-session-fp')?.addEventListener('click', () => {
+        const fpEl = document.getElementById('sec-session-fingerprint');
+        PiApp.copySecretText(fpEl?.dataset.secretValue || '', 'Host key fingerprint copied to clipboard');
+      });
       document.getElementById('btn-mobile-app')?.addEventListener('click', () => PiApp.openMobilePairingModal());
       document.getElementById('btn-refresh-mobile-pairing')?.addEventListener('click', () => PiApp.refreshMobilePairingInfo());
       document.getElementById('btn-open-mobile-new-tab')?.addEventListener('click', () => {

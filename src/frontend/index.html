@@ -581,7 +581,13 @@
           <div class="fingerprint-metrics-grid">
             <div class="fp-metric">
               <span class="fp-metric-label">HOST KEY SHA-256 FINGERPRINT</span>
-              <code class="fp-metric-value mono" id="sec-session-fingerprint">SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k</code>
+              <div class="fp-secret-row">
+                <code class="fp-metric-value mono" id="sec-session-fingerprint" data-secret-value="" data-revealed="false">SHA256:••••••••••••••••••••••••••••••••••••</code>
+                <div class="fp-secret-actions">
+                  <button type="button" class="btn btn-xs" id="btn-toggle-session-fp" title="Reveal or hide host key fingerprint">👁️ View</button>
+                  <button type="button" class="btn btn-xs" id="btn-copy-session-fp" title="Copy host key fingerprint">📋 Copy</button>
+                </div>
+              </div>
             </div>
             <div class="fp-metric">
               <span class="fp-metric-label">TRANSPORT CIPHER SUITE</span>
@@ -621,6 +627,34 @@
               <tbody id="known-hosts-tbody">
                 <tr>
                   <td colspan="5" class="empty-cell">Loading trusted SSH known_hosts store…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Encrypted Credential Vault Secrets (AES-256-GCM) -->
+        <div class="panel-section">
+          <div class="section-header-row">
+            <div>
+              <h3>Encrypted Credential Vault (Saved Passwords &amp; Passphrases)</h3>
+              <p class="section-hint">All saved SSH passwords and key passphrases are encrypted with AES-256-GCM and hidden by default. Reveal or copy individual secrets on demand (auto-hides after 15s).</p>
+            </div>
+            <span class="badge badge-emerald" id="vault-secrets-count-badge">0 encrypted secrets</span>
+          </div>
+          <div class="table-scroll-wrap">
+            <table class="data-table known-hosts-table">
+              <thead>
+                <tr>
+                  <th>Profile / Host</th>
+                  <th>Username</th>
+                  <th>Stored Secret (Hidden)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="vault-secrets-tbody">
+                <tr>
+                  <td colspan="4" class="empty-cell">Loading encrypted credential vault…</td>
                 </tr>
               </tbody>
             </table>

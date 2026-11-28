@@ -177,6 +177,9 @@ async function main() {
       'palette-modal',
       'transfers-drawer',
       'toast-container',
+      'vault-secrets-tbody',
+      'btn-toggle-session-fp',
+      'btn-copy-session-fp',
     ];
     for (const id of requiredIds) {
       assert(html.includes(id), `index.html missing element ID #${id}`);
@@ -861,7 +864,16 @@ async function main() {
     const knownHosts = secRes.json.knownHosts || [];
     assert(Array.isArray(knownHosts) && knownHosts.length >= 2, `Expected >= 2 pre-seeded knownHosts, got ${knownHosts.length}`);
 
-    return `score="${posture.score}", CSP+nosniff+DENY active, fp=${sessSec.fingerprint.slice(0, 22)}..., knownHosts=${knownHosts.length}`;
+    const vaultEntries = secRes.json.vaultEntries;
+    assert(Array.isArray(vaultEntries), `Expected vaultEntries array in /api/security/status, got ${typeof vaultEntries}`);
+    for (const entry of vaultEntries) {
+      assert(
+        entry.password === undefined && entry.passphrase === undefined,
+        `SECURITY FAILURE: /api/security/status leaked plaintext secret on vaultEntry ${entry.id}`
+      );
+    }
+
+    return `score="${posture.score}", CSP+nosniff+DENY active, fp=${sessSec.fingerprint.slice(0, 22)}..., knownHosts=${knownHosts.length}, vaultEntries=${vaultEntries.length}`;
   });
 
   await step('6c. Anti-CSRF Cross-Origin & Anti-DNS-Rebinding Protection', async () => {
@@ -912,6 +924,83 @@ async function main() {
     }
 
     return 'All 4 command injection payloads (netsec/audit, tailscale/ping, processes/kill, services/action) cleanly rejected';
+  });
+
+  await step('6e. Vault Secret Reveal & Frontend Security Controls', async () => {
+    const revealProfileId = 'sec-vault-reveal-test';
+    const revealSecret = 'RevealSecret!2026';
+
+    const saveRes = await apiReq(baseUrl, '/api/profiles', {
+      method: 'POST',
+      body: {
+        id: revealProfileId,
+        name: 'Vault Reveal Test',
+        host: '192.168.1.251',
+        port: 22,
+        username: 'pi',
+        authType: 'password',
+        password: revealSecret,
+      },
+    });
+    assert(saveRes.status === 200 && saveRes.json && saveRes.json.ok, `POST /api/profiles failed: ${saveRes.text}`);
+
+    try {
+      const statusRes = await apiReq(baseUrl, `/api/security/status?sessionId=${encodeURIComponent(sessionId)}`);
+      assert(statusRes.status === 200 && statusRes.json && statusRes.json.ok, 'GET /api/security/status failed');
+      const vaultEntries = statusRes.json.vaultEntries || [];
+      const vaultItem = vaultEntries.find((e) => e.id === revealProfileId);
+      assert(vaultItem, `Saved profile ${revealProfileId} missing from vaultEntries`);
+      assert(vaultItem.hasPassword === true, 'Expected vaultItem.hasPassword === true');
+      assert(
+        vaultItem.password === undefined && vaultItem.passphrase === undefined,
+        'vaultEntries must not expose plaintext password or passphrase'
+      );
+
+      // Loopback reveal for saved profile -> HTTP 200 with decrypted password
+      const revealRes = await apiReq(baseUrl, '/api/security/reveal-secret', {
+        method: 'POST',
+        body: { profileId: revealProfileId },
+      });
+      assert(
+        revealRes.status === 200 && revealRes.json && revealRes.json.ok === true && revealRes.json.password === revealSecret,
+        `Expected loopback reveal-secret to return decrypted password, got status=${revealRes.status} body=${revealRes.text}`
+      );
+
+      // Unknown profile -> HTTP 404
+      const unknownRes = await apiReq(baseUrl, '/api/security/reveal-secret', {
+        method: 'POST',
+        body: { profileId: 'nonexistent-profile-xyz' },
+      });
+      assert(
+        unknownRes.status === 404 && unknownRes.json && unknownRes.json.ok === false,
+        `Expected HTTP 404 for unknown profileId, got status=${unknownRes.status} body=${unknownRes.text}`
+      );
+
+      // Non-loopback request -> rejected (HTTP 401 or 403)
+      const nonLoopbackRes = await apiReq(baseUrl, '/api/security/reveal-secret', {
+        method: 'POST',
+        headers: { 'x-pipulse-non-loopback': '1' },
+        body: { profileId: revealProfileId },
+      });
+      assert(
+        nonLoopbackRes.status === 401 || nonLoopbackRes.status === 403,
+        `Expected non-loopback reveal-secret to be rejected (401/403), got status=${nonLoopbackRes.status}`
+      );
+    } finally {
+      await apiReq(baseUrl, `/api/profiles/${encodeURIComponent(revealProfileId)}`, { method: 'DELETE' }).catch(() => {});
+    }
+
+    // Frontend security UI contracts
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/index.html'), 'utf8');
+    const appJs = fs.readFileSync(path.join(ROOT_DIR, 'src/frontend/app.js'), 'utf8');
+    assert(html.includes('vault-secrets-tbody'), 'index.html missing vault-secrets-tbody');
+    assert(html.includes('btn-toggle-session-fp') && html.includes('btn-copy-session-fp'), 'index.html missing session fingerprint View/Copy buttons');
+    assert(html.includes('View') && html.includes('Copy'), 'index.html missing View/Copy controls');
+    assert(appJs.includes('vault-secrets-tbody'), 'app.js missing vault-secrets-tbody');
+    assert(appJs.includes('/api/security/reveal-secret'), 'app.js missing /api/security/reveal-secret integration');
+    assert(appJs.includes('View') && appJs.includes('Copy'), 'app.js missing View/Copy controls');
+
+    return 'Loopback reveal-secret OK, unknown/non-loopback rejected, frontend vault-secrets-tbody + View/Copy verified';
   });
 
   // ==========================================================================

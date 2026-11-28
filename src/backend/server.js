@@ -307,6 +307,20 @@ function createAppAndServer() {
         typeof profileStore.getKnownHosts === 'function'
           ? profileStore.getKnownHosts()
           : [];
+      const rawProfiles =
+        typeof profileStore.getProfiles === 'function'
+          ? profileStore.getProfiles({ includeSecrets: false }) || []
+          : [];
+      const vaultEntries = rawProfiles.map((p) => ({
+        id: p.id,
+        name: p.name,
+        host: p.host,
+        username: p.username,
+        authType: p.authType,
+        hasPassword: Boolean(p.hasPassword),
+        hasPassphrase: Boolean(p.hasPassphrase),
+        vaultEncrypted: true
+      }));
       res.json({
         ok: true,
         posture: {
@@ -324,10 +338,41 @@ function createAppAndServer() {
           hostKeyVerification: 'TOFU SHA-256 Fingerprint Vault'
         },
         sessionSecurity: (session && session.securityInfo) || null,
-        knownHosts
+        knownHosts,
+        vaultEntries
       });
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.post('/api/security/reveal-secret', (req, res) => {
+    try {
+      if (!isLoopbackRequest(req)) {
+        return res.status(403).json({
+          ok: false,
+          error: 'Secret reveal is restricted to local Windows desktop loopback'
+        });
+      }
+      const profileId = req.body && req.body.profileId;
+      if (!profileId || typeof profileId !== 'string') {
+        return res.status(404).json({ ok: false, error: 'Profile not found' });
+      }
+      const prof =
+        typeof profileStore.getProfileWithSecrets === 'function'
+          ? profileStore.getProfileWithSecrets(profileId)
+          : null;
+      if (!prof) {
+        return res.status(404).json({ ok: false, error: 'Profile not found' });
+      }
+      return res.json({
+        ok: true,
+        profileId: prof.id,
+        password: prof.password || '',
+        passphrase: prof.passphrase || ''
+      });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err.message });
     }
   });
 

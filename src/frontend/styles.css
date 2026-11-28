@@ -105,6 +105,9 @@ pre,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
   padding: 0 0 0 12px;
   -webkit-app-region: drag;
   position: relative;
@@ -119,7 +122,7 @@ pre,
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 245px;
+  flex: 0 0 auto;
 }
 
 .brand-cluster {
@@ -161,16 +164,26 @@ pre,
 .titlebar-center {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1;
-  justify-content: center;
-  max-width: 920px;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.titlebar-center::-webkit-scrollbar {
+  display: none;
 }
 
 .connection-selector-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   padding: 3px 9px;
@@ -225,7 +238,11 @@ pre,
   background: var(--accent-crimson-dim);
   color: #ff6b9b;
   border: 1px solid rgba(255, 42, 109, 0.28);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  flex-shrink: 1;
 }
 
 .connection-badge.mode-ssh {
@@ -238,6 +255,7 @@ pre,
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .telemetry-pill {
@@ -275,7 +293,8 @@ pre,
 .titlebar-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex: 0 0 auto;
   height: 100%;
 }
 
@@ -283,6 +302,7 @@ pre,
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
   height: 28px;
   padding: 0 10px;
   border-radius: 6px;
@@ -2211,5 +2231,64 @@ textarea:focus-visible,
   white-space: nowrap;
   vertical-align: middle;
 }
+
+.fp-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fp-secret-row .fp-metric-value,
+.fp-secret-row .fp-code-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fp-secret-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.vault-secret-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #34d399;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.vault-secret-pill.revealed {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+@media (max-width: 1480px) {
+  .brand-subtitle {
+    display: none;
+  }
+}
+
+@media (max-width: 1320px) {
+  .tb-btn kbd {
+    display: none;
+  }
+
+  .tb-btn {
+    padding: 0 8px;
+  }
+}
+
 
 
