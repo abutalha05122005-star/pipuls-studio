@@ -9,7 +9,7 @@
 [![Security: AES-256-GCM + A+ Hardened](https://img.shields.io/badge/Security-AES--256--GCM%20%2B%20TOFU%20SHA--256-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#7-️-security--hardening-architecture-new-in-v120)
 [![Native Executable: PiPulseStudio.exe](https://img.shields.io/badge/Launcher-Native%20Win32%20.EXE-ff2a6d?style=for-the-badge&logo=dotnet&logoColor=white)](#-getting-started--installation)
 [![Engine: Node.js + SSH2 + SFTP](https://img.shields.io/badge/Engine-Node.js%20%2B%20SSH2%20%2B%20WS%20PTY-10b981?style=for-the-badge&logo=node.js&logoColor=white)](#-system-architecture)
-[![Integration Tests: 42/42 Passing](https://img.shields.io/badge/Tests-42%2F42%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
+[![Integration Tests: 43/43 Passing](https://img.shields.io/badge/Tests-43%2F43%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](#-verification--testing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
 **The all-in-one native Windows desktop cockpit and companion mobile phone app (`/mobile` PWA) for Raspberry Pi boards, Kali Linux VMs, and Tailscale Mesh VPN nodes — uniting a multi-tab interactive SSH terminal, 4-way drag-and-drop SFTP file studio, Gmail-synced mobile pocket studio, live SoC telemetry, interactive 40-pin physical GPIO header, Tailnet topology & Kali NetSec port recon studio, AES-256-GCM encrypted credential vault, systemd service manager, SSH port tunnels, and built-in Raspberry Pi 5 + Kali Linux Tailscale Live Simulators.**
@@ -115,18 +115,21 @@ Managing a headless Raspberry Pi from Windows traditionally forces developers to
 - **Kali Linux Port & Service Recon Scanner (`POST /api/netsec/audit`)**:
   - Run **Quick Top Ports** or **Service & Banner Audit** Nmap/socket scans against any Tailnet peer or LAN target directly from System Studio and inspect structured open-port tables alongside raw console output.
 
-### 7. 🛡️ Security & Hardening Architecture *(New in v1.2.0)*
+### 7. 🛡️ Security & Hardening Architecture *(New in v1.2.0 • Enhanced in v1.3.1)*
 - **AES-256-GCM Encrypted Credential Vault (`data/profiles.json`)**:
   - Saved passwords and SSH private key passphrases are encrypted at rest with **AES-256-GCM** (`enc:gcm:v1:<iv>:<authTag>:<ciphertext>`) using a 256-bit key derived via `crypto.scryptSync` from `data/.vault.key` and local host identity.
   - All API responses (`GET /api/profiles`, `POST /api/profiles`) redact secrets (`password: ""`, `hasPassword: true`) so credentials never sit in browser memory.
+- **Hidden-by-Default Secrets with Loopback-Only Reveal (`POST /api/security/reveal-secret`)**:
+  - Inside the **`🛡️ AES-256 • HARDENED` Security & Encryption Center**, saved profile passwords, active session host-key `SHA-256` fingerprints, and `known_hosts` fingerprints are **masked by default** (`••••••••••••`).
+  - Dedicated **`👁️ View` / `🙈 Hide`** (with automatic **15-second auto-hide** timer) and **`📋 Copy`** buttons unmask or copy secrets on demand exclusively from `127.0.0.1` loopback requests.
 - **127.0.0.1 Loopback Isolation & Anti-CSRF / Anti-DNS-Rebinding Guard**:
   - The backend control engine binds strictly to `127.0.0.1:3847` and validates `Host` and `Origin` headers on every REST and WebSocket (`/ws`) request, blocking cross-origin CSRF or DNS-rebinding attempts with `HTTP 403 Forbidden`.
 - **SSH-2.0 Host Key Verification (TOFU `SHA-256` Fingerprint Vault)**:
-  - Verifies and records remote SSH host key `SHA-256` fingerprints (`data/known_hosts.json`) on first connection and aborts if a remote host key changes unexpectedly (MITM protection), with live key inspection and revocation in the **`🛡️ AES-256 • HARDENED` Security Center**.
+  - Verifies and records remote SSH host key `SHA-256` fingerprints (`data/known_hosts.json`) on first connection and aborts if a remote host key changes unexpectedly (MITM protection), with live key inspection and revocation in the Security Center.
 - **Shell Metacharacter & SFTP Path Traversal Prevention**:
   - Enforces strict identifier allowlists, integer bounds, flag-injection blocking, and single-quote shell escaping across all remote SSH operational helpers (`pi-ops.js`), plus `..` and null-byte path traversal sanitization on SFTP uploads and native drag staging (`sftp-transfer.js`).
-- **Strict Content-Security-Policy (CSP) & Hardened Desktop Sandbox**:
-  - Serves strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (and `SAMEORIGIN` for the desktop live phone emulator), `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin` headers alongside a sandboxed Electron `contextIsolation: true` renderer.
+- **Strict Content-Security-Policy (CSP), Hardened Desktop Sandbox & Responsive Titlebar**:
+  - Serves strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` (and `SAMEORIGIN` for the desktop live phone emulator), `Referrer-Policy: no-referrer`, and `Cross-Origin-Resource-Policy: same-origin` headers alongside a sandboxed Electron `contextIsolation: true` renderer and a **polished responsive titlebar** with zero overlapping buttons across desktop and laptop widths.
 
 ### 8. 📱 PiPulse Mobile Phone App & Gmail Cloud Sync *(New in v1.3.0)*
 - **Installable iOS & Android Progressive Web App (`/mobile` PWA)**:
@@ -250,7 +253,8 @@ npm run build:exe
 | `/api/tailscale/ping` | `POST` | Ping a Tailscale peer over WireGuard P2P / DERP and measure latency |
 | `/api/tailscale/enable-ssh` | `POST` | Enable Tailscale SSH (`sudo tailscale up --ssh`) on the active node |
 | `/api/netsec/audit` | `POST` | Run Kali Linux Nmap / socket port & service recon audit against a target IP/host |
-| `/api/security/status` | `GET` | Live `A+ (Hardened)` security posture report, active session `SHA256` fingerprint & `known_hosts` vault |
+| `/api/security/status` | `GET` | Live `A+ (Hardened)` security posture report, masked session `SHA256` fingerprint & `known_hosts` vault |
+| `/api/security/reveal-secret` | `POST` | Loopback-only (`127.0.0.1`) on-demand reveal of saved vault passwords & host-key `SHA256` fingerprints |
 | `/api/security/known-hosts/:id` | `DELETE` | Revoke / reset a trusted SSH host key fingerprint from `data/known_hosts.json` |
 | `/mobile` / `/manifest.json` / `/sw.js` | `GET` | Serve the installable **PiPulse Mobile Phone PWA**, Web App Manifest & Service Worker |
 | `/api/mobile/auth/gmail` | `POST` | Authenticate with a `@gmail.com` account (+ optional PIN) and issue a signed HMAC-SHA256 Bearer token |
@@ -265,7 +269,7 @@ npm run build:exe
 
 ## 🧪 Verification & Testing
 
-Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **42/42** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, AES-256-GCM credential vault encryption, CSRF/command-injection guards, Mobile PWA assets, Gmail Sign-In authentication, encrypted Gmail Cloud Workspace sync, QR pairing & session management, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
+Run the automated end-to-end verification suite (`tests/verify-all.js`) to test all **43/43** subsystem checks across REST APIs, 4-Way SFTP transfers, GPIO mutations, systemd controls, Tailscale Mesh discovery, Kali Linux VM NetSec recon, AES-256-GCM credential vault encryption & loopback secret reveal, CSRF/command-injection guards, Mobile PWA assets, Gmail Sign-In authentication, encrypted Gmail Cloud Workspace sync, QR pairing & session management, WebSocket PTY streams, and the compiled `PiPulseStudio.exe` binary:
 
 ```powershell
 npm test
@@ -315,8 +319,8 @@ pipuls-studio/
 │       ├── PiPulseLauncher.cs        # C# Win32 Native Launcher + System Tray + Single-Instance Guard
 │       └── generate-icon.js          # Programmatic Multi-Res ICO & PNG Asset Generator
 ├── tests/
-│   └── verify-all.js                 # 42-Check End-to-End Integration, Security & Mobile PWA Verification Suite
-├── CHANGELOG.md                      # Release History & v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 Notes
+│   └── verify-all.js                 # 43-Check End-to-End Integration, Security & Mobile PWA Verification Suite
+├── CHANGELOG.md                      # Release History & v1.3.1 / v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 Notes
 ├── CONTRIBUTING.md                   # Developer Setup & Build Guide
 ├── SECURITY.md                       # A+ Hardened Loopback, AES-256-GCM Vault & SSH2 Security Policy
 └── LICENSE                           # MIT License

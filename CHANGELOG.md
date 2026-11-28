@@ -2,6 +2,19 @@
 
 All notable changes to **PiPulse Studio** are documented in this file.
 
+## [1.3.1] - 2026-11-28 — Hardened Security Vault View/Copy & Responsive Titlebar Polish
+
+### Added & Improved
+- **Security & Encryption Center Secret Masking (`👁️ View` / `🙈 Hide` + `📋 Copy` + 15s Auto-Hide)**:
+  - Saved vault passwords, active session host-key `SHA-256` fingerprints, and `known_hosts` fingerprints are now masked by default in the Security & Encryption Center (`🛡️ AES-256 • HARDENED`).
+  - Added per-item **`👁️ View` / `🙈 Hide`** toggles with an automatic **15-second auto-hide** timer and **`📋 Copy`** clipboard buttons.
+- **Loopback-Only Secret Reveal Endpoint (`POST /api/security/reveal-secret`)**:
+  - Enforces strict `127.0.0.1` / `localhost` loopback verification before decrypting or unmasking a requested profile secret or host-key fingerprint on demand.
+- **Polished Responsive Titlebar (`src/frontend/styles.css`, `src/frontend/index.html`)**:
+  - Fixed overlapping titlebar buttons across desktop and laptop viewport widths with clean flex wrapping, spacing, and responsive breakpoints.
+- **43/43 End-to-End Verification Suite (`tests/verify-all.js`)**:
+  - Expanded automated verification coverage to **43/43 passing checks**, validating loopback secret reveal, secret masking, responsive UI/API integrity, Mobile PWA + Gmail Sync, Tailscale/Kali NetSec, and `PiPulseStudio.exe`.
+
 ## [1.3.0] - 2026-11-27 — PiPulse Mobile Phone App & Gmail Cloud Sync Edition
 
 ### Added
