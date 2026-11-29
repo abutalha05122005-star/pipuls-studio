@@ -6,83 +6,84 @@
   'use strict';
 
   const TABS = [
-    { id: 'processes', label: 'Process Task Manager', badge: 'TOP / PS', icon: '⚡' },
-    { id: 'services', label: 'Systemd Services & Logs', badge: 'SYSTEMCTL', icon: '⚙️' },
-    { id: 'network', label: 'SSH Tunnels & Ports', badge: 'FORWARD', icon: '🌐' },
-    { id: 'tailscale', label: 'Tailscale Mesh & Kali NetSec', badge: 'WIREGUARD / NMAP', icon: '🔗' },
-    { id: 'cron', label: 'Cron & Startup Scheduler', badge: 'CRONTAB', icon: '⏱️' },
-    { id: 'config', label: 'Raspi-Config & Power', badge: 'INTERFACES', icon: '🍓' }
+    { id: 'processes', label: 'Processes', icon: '⚡' },
+    { id: 'services', label: 'Services', icon: '⚙️' },
+    { id: 'network', label: 'Tunnels & Net', icon: '🌐' },
+    { id: 'tailscale', label: 'Tailscale & Scan', icon: '🔗' },
+    { id: 'cron', label: 'Cron', icon: '⏱️' },
+    { id: 'config', label: 'Pi Config', icon: '🍓' }
   ];
 
   const TUNNEL_PRESETS = [
-    { name: 'Pi Web Server (HTTP)', localPort: 8080, remoteHost: '127.0.0.1', remotePort: 80 },
-    { name: 'Node-RED Automation', localPort: 1880, remoteHost: '127.0.0.1', remotePort: 1880 },
-    { name: 'VNC Remote Desktop', localPort: 5900, remoteHost: '127.0.0.1', remotePort: 5900 },
-    { name: 'Cockpit Web Admin', localPort: 9090, remoteHost: '127.0.0.1', remotePort: 9090 },
+    { name: 'HTTP Web', localPort: 8080, remoteHost: '127.0.0.1', remotePort: 80 },
+    { name: 'Node-RED', localPort: 1880, remoteHost: '127.0.0.1', remotePort: 1880 },
+    { name: 'VNC', localPort: 5900, remoteHost: '127.0.0.1', remotePort: 5900 },
+    { name: 'Cockpit', localPort: 9090, remoteHost: '127.0.0.1', remotePort: 9090 },
     { name: 'Home Assistant', localPort: 8123, remoteHost: '127.0.0.1', remotePort: 8123 }
   ];
 
   const CRON_PRESETS = [
-    { label: 'On Boot (@reboot)', expr: '@reboot' },
-    { label: 'Every Minute (* * * * *)', expr: '* * * * *' },
-    { label: 'Every 5 Mins (*/5 * * * *)', expr: '*/5 * * * *' },
-    { label: 'Hourly (0 * * * *)', expr: '0 * * * *' },
-    { label: 'Daily Midnight (0 0 * * *)', expr: '0 0 * * *' }
+    { label: '@reboot', expr: '@reboot' },
+    { label: 'Every Min', expr: '* * * * *' },
+    { label: 'Every 5m', expr: '*/5 * * * *' },
+    { label: 'Hourly', expr: '0 * * * *' },
+    { label: 'Daily', expr: '0 0 * * *' }
   ];
 
   const RASPI_CONFIG_ITEMS = [
     {
       key: 'i2c',
-      title: 'I2C Bus Interface (ARM I2C1)',
-      desc: 'Enable /dev/i2c-1 on GPIO 2 (SDA) & GPIO 3 (SCL) for OLED displays, RTCs, and environmental sensors.',
+      title: 'I2C Bus (ARM I2C1)',
+      desc: 'Enable /dev/i2c-1 on GPIO 2 & 3.',
       dtparam: 'dtparam=i2c_arm=on'
     },
     {
       key: 'spi',
-      title: 'SPI Bus Interface (SPI0)',
-      desc: 'Enable high-speed Serial Peripheral Interface on GPIO 7..11 for displays, ADCs, and LoRa modules.',
+      title: 'SPI Bus (SPI0)',
+      desc: 'Enable SPI0 on GPIO 7–11.',
       dtparam: 'dtparam=spi=on'
     },
     {
       key: 'serial',
-      title: 'Serial Port (UART TX/RX)',
-      desc: 'Enable hardware UART serial console & communication on GPIO 14 (TXD) & GPIO 15 (RXD).',
+      title: 'UART Serial Port',
+      desc: 'Enable UART on GPIO 14 & 15.',
       dtparam: 'enable_uart=1'
     },
     {
       key: 'onewire',
-      title: '1-Wire Bus Interface (w1-gpio)',
-      desc: 'Enable Dallas 1-Wire protocol on GPIO 4 for DS18B20 digital temperature probes.',
+      title: '1-Wire (w1-gpio)',
+      desc: 'Enable 1-Wire on GPIO 4.',
       dtparam: 'dtoverlay=w1-gpio'
     },
     {
       key: 'ssh',
-      title: 'OpenSSH Remote Server (sshd)',
-      desc: 'Allow encrypted SSH command execution, SFTP file transfers, and port forwarding on TCP port 22.',
+      title: 'OpenSSH Server',
+      desc: 'SSH & SFTP access on port 22.',
       dtparam: 'systemctl enable ssh'
     },
     {
       key: 'vnc',
-      title: 'WayVNC / RealVNC Server',
-      desc: 'Enable graphical remote desktop sharing for Raspberry Pi OS Desktop.',
+      title: 'WayVNC / RealVNC',
+      desc: 'Remote desktop on port 5900.',
       dtparam: 'systemctl enable wayvnc'
     },
     {
       key: 'camera',
-      title: 'CSI Camera & Libcamera Stack',
-      desc: 'Enable MIPI CSI-2 camera auto-detection for Raspberry Pi Camera Module v2 / v3 / HQ.',
+      title: 'CSI Camera',
+      desc: 'Auto-detect MIPI CSI-2 cameras.',
       dtparam: 'camera_auto_detect=1'
     },
     {
       key: 'fan',
-      title: 'Performance Mode & Active PWM Fan',
-      desc: 'Enable active thermal cooling curve and responsive CPU frequency scaling on Raspberry Pi 5.',
+      title: 'Active PWM Fan',
+      desc: 'Active thermal fan curve.',
       dtparam: 'dtparam=cooling_fan=on'
     }
   ];
 
   const state = {
     activeTab: 'processes',
+    loadedForSession: {},
     // 1. Processes
     processes: [],
     procSearch: '',
@@ -102,99 +103,28 @@
       localPort: '8080',
       remoteHost: '127.0.0.1',
       remotePort: '80',
-      label: 'Pi Web Server (HTTP)'
+      label: 'HTTP Tunnel'
     },
     // 4. Cron
     cronLines: [],
     newCronExpr: '*/5 * * * *',
-    newCronCmd: '/usr/bin/python3 /home/pi/projects/sensor_logger.py >> /var/log/sensor.log 2>&1',
+    newCronCmd: '',
     // 5. Raspi-Config
     raspiConfig: {
-      i2c: true,
+      i2c: false,
       spi: false,
-      serial: true,
+      serial: false,
       onewire: false,
       ssh: true,
       vnc: false,
-      camera: true,
-      fan: true
+      camera: false,
+      fan: false
     },
-    // 6. Tailscale Mesh & Kali Linux NetSec
+    // 6. Tailscale Mesh & Port Recon
     tailscaleStatus: {
-      localHost: {
-        installed: false,
-        online: true,
-        ip: '100.64.10.5',
-        hostname: 'windows-workstation',
-        magicDns: 'windows-workstation.tailnet.ts.net',
-        status: 'Simulator Mesh Active'
-      },
-      remoteSession: {
-        connected: true,
-        sessionId: 'demo-pi5',
-        osType: 'raspberry-pi',
-        connectionVia: 'lan',
-        tailscaleEnabled: true,
-        ip: '100.88.14.12',
-        ipv6: 'fd7a:115c:a1e0::1412',
-        hostname: 'raspberrypi-5',
-        magicDns: 'raspberrypi-5.tailnet.ts.net',
-        tailnet: 'tailnet.ts.net',
-        sshEnabled: true,
-        relayMode: 'direct',
-        derpRegion: 'NYC',
-        version: '1.76.6'
-      },
-      peers: [
-        {
-          id: 'ts-peer-kali',
-          hostname: 'kali-vm',
-          ip: '100.104.28.64',
-          magicDns: 'kali-vm.tailnet.ts.net',
-          os: 'Kali GNU/Linux Rolling (2026.1)',
-          osType: 'kali-linux',
-          online: true,
-          relay: 'direct',
-          latencyMs: 3.8,
-          sshOpen: true
-        },
-        {
-          id: 'ts-peer-pi5',
-          hostname: 'raspberrypi-5',
-          ip: '100.88.14.12',
-          magicDns: 'raspberrypi-5.tailnet.ts.net',
-          os: 'Debian GNU/Linux 12 (bookworm)',
-          osType: 'raspberry-pi',
-          online: true,
-          relay: 'direct',
-          latencyMs: 2.4,
-          sshOpen: true
-        },
-        {
-          id: 'ts-peer-win',
-          hostname: 'windows-workstation',
-          ip: '100.64.10.5',
-          magicDns: 'windows-workstation.tailnet.ts.net',
-          os: 'Windows 11 Pro',
-          osType: 'windows',
-          online: true,
-          relay: 'local',
-          latencyMs: 0.4,
-          sshOpen: false
-        },
-        {
-          id: 'ts-peer-vps',
-          hostname: 'cloud-vps-exit',
-          ip: '100.119.44.90',
-          magicDns: 'cloud-vps-exit.tailnet.ts.net',
-          os: 'Ubuntu 24.04 LTS',
-          osType: 'linux-vm',
-          online: true,
-          relay: 'derp-nyc',
-          latencyMs: 18.6,
-          sshOpen: true
-        }
-      ]
+      localHost: null,
+      remoteSession: null,
+      peers: []
     },
     pingResultsByIp: {},
     pingingIp: null,
@@ -205,14 +135,9 @@
     netsecResult: {
       target: '127.0.0.1',
       mode: 'quick',
-      durationMs: 340,
-      openPorts: [
-        { port: 22, protocol: 'tcp', state: 'open', service: 'ssh', version: 'OpenSSH 9.7p1 Debian 7 + Tailscale SSH' },
-        { port: 80, protocol: 'tcp', state: 'open', service: 'http', version: 'nginx / Apache Telemetry Web Interface' },
-        { port: 1880, protocol: 'tcp', state: 'open', service: 'http', version: 'Node-RED IoT Automation Runtime' },
-        { port: 8080, protocol: 'tcp', state: 'open', service: 'http-proxy', version: 'Burp Suite / HTTP Proxy Listener' }
-      ],
-      rawOutput: 'Click "Run Nmap / Socket Recon" to execute live port & service banner discovery against 127.0.0.1 or any Tailnet peer IP (100.x.y.z).'
+      durationMs: 0,
+      openPorts: [],
+      rawOutput: ''
     }
   };
 
@@ -220,7 +145,6 @@
     return (
       window.PiApp?.state?.sessionId ||
       window.PiApp?.state?.activeSession?.sessionId ||
-      window.PiApp?.sessionId ||
       ''
     );
   }
@@ -346,7 +270,12 @@
         padding: 7px 11px;
         font-size: 12.5px;
         outline: none;
+        color-scheme: dark;
         transition: border-color 120ms ease;
+      }
+      select.sys-input option {
+        background: #0f172a;
+        color: #f8fafc;
       }
       .sys-input:focus {
         border-color: #06b6d4;
@@ -530,9 +459,14 @@
   // =========================================================================
 
   async function refreshProcesses() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.processes = [];
+      render();
+      return [];
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/processes${q}`);
       const list = res?.processes || res?.items || res?.data || (Array.isArray(res) ? res : []);
       state.processes = list.map((p) => ({
@@ -553,9 +487,14 @@
   }
 
   async function refreshServices() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.services = [];
+      render();
+      return [];
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/services${q}`);
       const list = res?.services || res?.items || res?.data || (Array.isArray(res) ? res : []);
       state.services = list.map((s) => {
@@ -572,7 +511,7 @@
           enabled: s.enabled !== undefined ? Boolean(s.enabled) : rawStatus.includes('active'),
           pid: s.pid || '-',
           memory: s.memory || s.memoryMb ? `${s.memory || s.memoryMb}` : '-',
-          description: s.description || s.desc || `Systemd service unit (${rawName})`
+          description: s.description || s.desc || ''
         };
       });
       render();
@@ -584,11 +523,12 @@
   }
 
   async function viewServiceLogs(serviceName) {
+    const sessionId = getSessionId();
+    if (!sessionId) return;
     state.selectedServiceLogsName = serviceName;
     state.loadingLogs = true;
     render();
     try {
-      const sessionId = getSessionId();
       const q = `?sessionId=${encodeURIComponent(sessionId)}&service=${encodeURIComponent(serviceName)}&serviceName=${encodeURIComponent(serviceName)}`;
       const res = await apiCall(`/api/services/logs${q}`);
       const logs =
@@ -607,9 +547,16 @@
   }
 
   async function refreshNetwork() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.forwards = [];
+      state.listeningSockets = [];
+      state.rawSocketOutput = '';
+      render();
+      return { forwards: [], listeningSockets: [] };
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/network${q}`);
       const netObj = res?.network || res?.data || res || {};
       const fwds =
@@ -642,9 +589,14 @@
   }
 
   async function refreshCron() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.cronLines = [];
+      render();
+      return [];
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/cron${q}`);
       let lines = res?.lines || res?.cron || res?.jobs || res?.data;
       if (typeof lines === 'string') {
@@ -668,9 +620,13 @@
   }
 
   async function refreshRaspiConfig() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      render();
+      return state.raspiConfig;
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/raspi-config${q}`);
       const cfg = res?.config || res?.raspiConfig || res?.flags || res?.settings || res?.data || res;
       if (cfg && typeof cfg === 'object' && !Array.isArray(cfg)) {
@@ -695,16 +651,21 @@
   }
 
   async function refreshTailscale() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.tailscaleStatus = { localHost: null, remoteSession: null, peers: [] };
+      render();
+      return state.tailscaleStatus;
+    }
     try {
-      const sessionId = getSessionId();
-      const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const q = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/tailscale/status${q}`);
       const payload = res?.status && typeof res.status === 'object' ? res.status : res;
-      if (payload && (payload.remoteSession || payload.peers)) {
+      if (payload) {
         state.tailscaleStatus = {
-          localHost: payload.localHost || state.tailscaleStatus.localHost,
-          remoteSession: payload.remoteSession || state.tailscaleStatus.remoteSession,
-          peers: Array.isArray(payload.peers) && payload.peers.length > 0 ? payload.peers : state.tailscaleStatus.peers
+          localHost: payload.localHost || null,
+          remoteSession: payload.remoteSession || null,
+          peers: Array.isArray(payload.peers) ? payload.peers : []
         };
       }
       render();
@@ -715,7 +676,51 @@
     }
   }
 
+  function resetDataState() {
+    state.loadedForSession = {};
+    state.processes = [];
+    state.services = [];
+    state.selectedServiceLogsName = '';
+    state.selectedServiceLogsText = '';
+    state.forwards = [];
+    state.listeningSockets = [];
+    state.rawSocketOutput = '';
+    state.cronLines = [];
+    state.tailscaleStatus = { localHost: null, remoteSession: null, peers: [] };
+    state.pingResultsByIp = {};
+  }
+
+  async function refreshActiveTab(force = false) {
+    const sid = getSessionId();
+    if (!sid) {
+      resetDataState();
+      render();
+      return;
+    }
+    const tab = state.activeTab || 'processes';
+    if (!force && state.loadedForSession[tab] === sid) {
+      render();
+      return;
+    }
+    state.loadedForSession[tab] = sid;
+    if (tab === 'processes') return refreshProcesses();
+    if (tab === 'services') return refreshServices();
+    if (tab === 'network') return refreshNetwork();
+    if (tab === 'tailscale') return refreshTailscale();
+    if (tab === 'cron') return refreshCron();
+    if (tab === 'config') return refreshRaspiConfig();
+  }
+
   async function refreshAll() {
+    const sid = getSessionId();
+    if (!sid) {
+      resetDataState();
+      render();
+      return;
+    }
+    ['processes', 'services', 'network', 'tailscale', 'cron', 'config'].forEach((t) => {
+      state.loadedForSession[t] = sid;
+    });
     await Promise.all([
       refreshProcesses(),
       refreshServices(),
@@ -756,13 +761,10 @@
     return `
       <div class="sys-panel">
         <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">⚡ Real-Time Linux Process Task Manager</div>
-            <div style="font-size:12px;color:#94a3b8;">Inspect active Raspberry Pi processes, sort by CPU/RAM usage, and send SIGTERM or SIGKILL signals.</div>
-          </div>
+          <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">Processes (${filtered.length})</div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" class="sys-input" id="sys-proc-search" placeholder="Filter by PID, name, command, user..." value="${escapeHtml(state.procSearch)}" style="width:250px;" />
-            <button type="button" class="sys-btn" id="sys-proc-refresh">↻ Refresh (${filtered.length})</button>
+            <input type="text" class="sys-input" id="sys-proc-search" placeholder="Filter PID, name, user..." value="${escapeHtml(state.procSearch)}" style="width:230px;" />
+            <button type="button" class="sys-btn" id="sys-proc-refresh">↻ Refresh</button>
           </div>
         </div>
 
@@ -772,17 +774,17 @@
               <tr>
                 <th class="sortable" data-proc-sort="pid">PID${sortArrow('pid')}</th>
                 <th>User</th>
-                <th class="sortable" data-proc-sort="name">Process Name${sortArrow('name')}</th>
+                <th class="sortable" data-proc-sort="name">Process${sortArrow('name')}</th>
                 <th class="sortable" data-proc-sort="cpu">CPU %${sortArrow('cpu')}</th>
                 <th class="sortable" data-proc-sort="mem">MEM %${sortArrow('mem')}</th>
-                <th>Command Line</th>
-                <th style="text-align:right;">Signal Actions</th>
+                <th>Command</th>
+                <th style="text-align:right;">Actions</th>
               </tr>
             </thead>
             <tbody>
               ${
                 filtered.length === 0
-                  ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">No matching processes found.</td></tr>`
+                  ? `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">No processes found.</td></tr>`
                   : filtered
                       .map(
                         (p) => `
@@ -800,12 +802,8 @@
                       ${escapeHtml(p.command)}
                     </td>
                     <td style="text-align:right;white-space:nowrap;">
-                      <button type="button" class="sys-btn sys-btn-warn" data-kill-pid="${p.pid}" data-kill-sig="TERM" style="padding:4px 8px;font-size:11px;">
-                        End (SIGTERM)
-                      </button>
-                      <button type="button" class="sys-btn sys-btn-danger" data-kill-pid="${p.pid}" data-kill-sig="KILL" style="padding:4px 8px;font-size:11px;margin-left:4px;">
-                        Force Kill (SIGKILL)
-                      </button>
+                      <button type="button" class="sys-btn sys-btn-warn" data-kill-pid="${p.pid}" data-kill-sig="TERM" style="padding:4px 8px;font-size:11px;">TERM</button>
+                      <button type="button" class="sys-btn sys-btn-danger" data-kill-pid="${p.pid}" data-kill-sig="KILL" style="padding:4px 8px;font-size:11px;margin-left:4px;">KILL</button>
                     </td>
                   </tr>
                 `
@@ -833,13 +831,10 @@
     return `
       <div class="sys-panel">
         <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">⚙️ Systemd Service Manager & Journalctl Viewer</div>
-            <div style="font-size:12px;color:#94a3b8;">Start, stop, restart, enable/disable Raspberry Pi daemons and inspect live systemd journal logs.</div>
-          </div>
+          <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">Systemd Services (${filtered.length})</div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" class="sys-input" id="sys-svc-search" placeholder="Search systemd units (ssh, nginx, docker...)" value="${escapeHtml(state.serviceSearch)}" style="width:250px;" />
-            <button type="button" class="sys-btn" id="sys-svc-refresh">↻ Refresh Units</button>
+            <input type="text" class="sys-input" id="sys-svc-search" placeholder="Filter units..." value="${escapeHtml(state.serviceSearch)}" style="width:230px;" />
+            <button type="button" class="sys-btn" id="sys-svc-refresh">↻ Refresh</button>
           </div>
         </div>
 
@@ -847,46 +842,40 @@
           <table class="sys-table">
             <thead>
               <tr>
-                <th>Service Unit</th>
+                <th>Unit</th>
                 <th>Status</th>
                 <th>Description</th>
-                <th style="text-align:right;">Systemctl Controls & Journal</th>
+                <th style="text-align:right;">Controls</th>
               </tr>
             </thead>
             <tbody>
               ${
                 filtered.length === 0
-                  ? `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:24px;">No systemd services matched filter.</td></tr>`
+                  ? `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:24px;">No systemd services found.</td></tr>`
                   : filtered
                       .map((s) => {
                         const badgeClass =
                           s.status === 'active' ? 'active' : s.status === 'failed' ? 'failed' : 'inactive';
                         const badgeText =
                           s.status === 'active'
-                            ? '● active / running'
+                            ? '● active'
                             : s.status === 'failed'
                             ? '✖ failed'
                             : '○ inactive';
                         return `
                     <tr>
-                      <td style="font-family:'JetBrains Mono',Consolas,monospace;font-weight:700;color:#f8fafc;">
-                        ${escapeHtml(s.name)}
-                      </td>
-                      <td>
-                        <span class="sys-badge ${badgeClass}">${badgeText}</span>
-                      </td>
-                      <td style="color:#94a3b8;font-size:12px;">
-                        ${escapeHtml(s.description)}
-                      </td>
+                      <td style="font-family:'JetBrains Mono',Consolas,monospace;font-weight:700;color:#f8fafc;">${escapeHtml(s.name)}</td>
+                      <td><span class="sys-badge ${badgeClass}">${badgeText}</span></td>
+                      <td style="color:#94a3b8;font-size:12px;">${escapeHtml(s.description)}</td>
                       <td style="text-align:right;white-space:nowrap;">
-                        <button type="button" class="sys-btn sys-btn-emerald" data-svc-action="start" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Start</button>
-                        <button type="button" class="sys-btn sys-btn-warn" data-svc-action="stop" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Stop</button>
-                        <button type="button" class="sys-btn" data-svc-action="restart" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Restart</button>
-                        <button type="button" class="sys-btn" data-svc-action="enable" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Enable</button>
-                        <button type="button" class="sys-btn" data-svc-action="disable" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Disable</button>
-                        <button type="button" class="sys-btn sys-btn-primary" data-svc-logs="${escapeHtml(s.name)}" style="padding:4px 9px;font-size:11px;margin-left:4px;">
-                          📜 View Logs
-                        </button>
+                        ${
+                          s.status === 'active'
+                            ? `<button type="button" class="sys-btn sys-btn-warn" data-svc-action="stop" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Stop</button>
+                               <button type="button" class="sys-btn" data-svc-action="restart" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;margin-left:3px;">Restart</button>`
+                            : `<button type="button" class="sys-btn sys-btn-emerald" data-svc-action="start" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;">Start</button>`
+                        }
+                        <button type="button" class="sys-btn" data-svc-action="${s.enabled ? 'disable' : 'enable'}" data-svc-name="${escapeHtml(s.name)}" style="padding:4px 8px;font-size:11px;margin-left:3px;">${s.enabled ? 'Disable' : 'Enable'}</button>
+                        <button type="button" class="sys-btn sys-btn-primary" data-svc-logs="${escapeHtml(s.name)}" style="padding:4px 9px;font-size:11px;margin-left:3px;">Logs</button>
                       </td>
                     </tr>
                   `;
@@ -897,173 +886,23 @@
           </table>
         </div>
 
-        <!-- Journalctl Dark Log Viewer Panel -->
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:12px;font-weight:700;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;">
-              journalctl -u ${escapeHtml(state.selectedServiceLogsName || 'ssh.service')} -n 50 --no-pager
-            </span>
-            ${
-              state.selectedServiceLogsName
-                ? `<button type="button" class="sys-btn" id="sys-reload-logs" style="padding:3px 8px;font-size:11px;">↻ Tail Logs</button>`
-                : ''
-            }
-          </div>
-          <div class="sys-log-viewer" id="sys-journal-box">${
-            state.loadingLogs
-              ? 'Loading systemd journal entries...'
-              : escapeHtml(
-                  state.selectedServiceLogsText ||
-                    'Click "📜 View Logs" on any systemd service above to inspect its journalctl output here.'
-                )
-          }</div>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderNetworkTab() {
-    return `
-      <div class="sys-panel">
-        <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">🌐 SSH Tunnel & Local Port Forwarding Studio</div>
-            <div style="font-size:12px;color:#94a3b8;">Bind local Windows ports (<code>127.0.0.1:&lt;port&gt;</code>) directly through SSH to services running on your Raspberry Pi.</div>
-          </div>
-          <button type="button" class="sys-btn" id="sys-net-refresh">↻ Refresh Tunnels & Sockets</button>
-        </div>
-
-        <!-- Quick Presets Bar -->
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-          <span style="font-size:11.5px;color:#94a3b8;font-weight:700;margin-right:4px;">One-Click Presets:</span>
-          ${TUNNEL_PRESETS.map(
-            (p, idx) => `
-            <button type="button" class="sys-btn" data-tunnel-preset="${idx}" style="font-size:11px;padding:4px 9px;">
-              ${escapeHtml(p.name)} (${p.localPort} → ${p.remotePort})
-            </button>
-          `
-          ).join('')}
-        </div>
-
-        <!-- Create New SSH Port Forward Form -->
-        <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
-          <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:160px;">
-            <label style="font-size:11px;color:#94a3b8;font-weight:700;">Tunnel Label</label>
-            <input type="text" class="sys-input" id="sys-fwd-label" value="${escapeHtml(state.tunnelForm.label)}" placeholder="e.g. Pi Web Server" />
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px;width:150px;">
-            <label style="font-size:11px;color:#06b6d4;font-weight:700;">Local Windows Port</label>
-            <input type="number" class="sys-input" id="sys-fwd-local" value="${escapeHtml(state.tunnelForm.localPort)}" placeholder="8080" />
-          </div>
-          <div style="padding-bottom:8px;color:#64748b;font-weight:800;">➔</div>
-          <div style="display:flex;flex-direction:column;gap:4px;width:170px;">
-            <label style="font-size:11px;color:#10b981;font-weight:700;">Remote Pi Host</label>
-            <input type="text" class="sys-input" id="sys-fwd-rhost" value="${escapeHtml(state.tunnelForm.remoteHost)}" placeholder="127.0.0.1" />
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px;width:140px;">
-            <label style="font-size:11px;color:#10b981;font-weight:700;">Remote Pi Port</label>
-            <input type="number" class="sys-input" id="sys-fwd-rport" value="${escapeHtml(state.tunnelForm.remotePort)}" placeholder="80" />
-          </div>
-          <button type="button" class="sys-btn sys-btn-primary" id="sys-fwd-create" style="height:34px;">
-            + Create SSH Tunnel
-          </button>
-        </div>
-
-        <div class="sys-grid-2">
-          <!-- Active SSH Port Forwards -->
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12.5px;font-weight:700;color:#f8fafc;">Active Local → Remote Tunnels (${state.forwards.length})</div>
-            <div class="sys-table-wrap">
-              <table class="sys-table">
-                <thead>
-                  <tr>
-                    <th>Windows Endpoint</th>
-                    <th>Pi Target</th>
-                    <th style="text-align:right;">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${
-                    state.forwards.length === 0
-                      ? `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:20px;">No active port forwards. Select a preset or click "+ Create SSH Tunnel".</td></tr>`
-                      : state.forwards
-                          .map((f) => {
-                            const lPort = f.localPort || f.srcPort;
-                            const rHost = f.remoteHost || f.dstHost || '127.0.0.1';
-                            const rPort = f.remotePort || f.dstPort;
-                            const url = `http://127.0.0.1:${lPort}`;
-                            return `
-                        <tr>
-                          <td>
-                            <div style="font-weight:700;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;">127.0.0.1:${lPort}</div>
-                            <div style="font-size:11px;color:#94a3b8;">${escapeHtml(f.label || f.name || 'SSH Forward')}</div>
-                          </td>
-                          <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#34d399;">
-                            ${escapeHtml(rHost)}:${rPort}
-                          </td>
-                          <td style="text-align:right;white-space:nowrap;">
-                            <button type="button" class="sys-btn sys-btn-emerald" data-open-tunnel-url="${escapeHtml(url)}" style="padding:4px 8px;font-size:11px;">
-                              ↗ Open in Windows Browser
-                            </button>
-                            <button type="button" class="sys-btn sys-btn-danger" data-stop-tunnel-id="${escapeHtml(f.id || lPort)}" style="padding:4px 8px;font-size:11px;margin-left:4px;">
-                              Stop Tunnel
-                            </button>
-                          </td>
-                        </tr>
-                      `;
-                          })
-                          .join('')
-                  }
-                </tbody>
-              </table>
+        ${
+          state.selectedServiceLogsName || state.loadingLogs
+            ? `
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:12px;font-weight:700;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;">
+                journalctl -u ${escapeHtml(state.selectedServiceLogsName)}
+              </span>
+              <button type="button" class="sys-btn" id="sys-reload-logs" style="padding:3px 8px;font-size:11px;">↻ Tail Logs</button>
             </div>
+            <div class="sys-log-viewer" id="sys-journal-box">${
+              state.loadingLogs ? 'Loading logs...' : escapeHtml(state.selectedServiceLogsText || 'No entries.')
+            }</div>
           </div>
-
-          <!-- Pi Active Listening Sockets (ss -tulnp) -->
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:12.5px;font-weight:700;color:#f8fafc;">Raspberry Pi Listening Sockets (<code>ss -tulnp</code>)</div>
-            <div class="sys-table-wrap">
-              <table class="sys-table">
-                <thead>
-                  <tr>
-                    <th>Proto</th>
-                    <th>Local Address:Port</th>
-                    <th>Process / State</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${
-                    state.listeningSockets.length > 0
-                      ? state.listeningSockets
-                          .map(
-                            (s) => `
-                        <tr>
-                          <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#06b6d4;font-weight:700;">
-                            ${escapeHtml(s.proto || s.protocol || 'tcp')}
-                          </td>
-                          <td style="font-family:'JetBrains Mono',Consolas,monospace;font-weight:700;">
-                            ${escapeHtml(s.local || s.address || `${s.ip || '0.0.0.0'}:${s.port || 22}`)}
-                          </td>
-                          <td style="color:#94a3b8;font-size:11.5px;">
-                            ${escapeHtml(s.process || s.program || s.name || s.state || 'LISTEN')}
-                          </td>
-                        </tr>
-                      `
-                          )
-                          .join('')
-                      : `
-                        <tr>
-                          <td colspan="3" style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;color:#94a3b8;white-space:pre-wrap;">${escapeHtml(
-                            state.rawSocketOutput || 'tcp   LISTEN 0 128 0.0.0.0:22 (sshd)\ntcp   LISTEN 0 511 0.0.0.0:80 (nginx)\ntcp   LISTEN 0 128 127.0.0.1:1880 (node-red)'
-                          )}</td>
-                        </tr>
-                      `
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        `
+            : ''
+        }
       </div>
     `;
   }
@@ -1072,19 +911,14 @@
     return `
       <div class="sys-panel">
         <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">⏱️ Cron Job & Startup Task Scheduler</div>
-            <div style="font-size:12px;color:#94a3b8;">Schedule recurring Raspberry Pi scripts or <code>@reboot</code> startup tasks and save directly to the user's crontab.</div>
-          </div>
+          <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">Cron Schedule</div>
           <div style="display:flex;gap:8px;">
-            <button type="button" class="sys-btn" id="sys-cron-refresh">↻ Reload Crontab</button>
-            <button type="button" class="sys-btn sys-btn-primary" id="sys-cron-save">💾 Save Crontab to Pi</button>
+            <button type="button" class="sys-btn" id="sys-cron-refresh">↻ Reload</button>
+            <button type="button" class="sys-btn sys-btn-primary" id="sys-cron-save">💾 Save Crontab</button>
           </div>
         </div>
 
-        <!-- Visual Schedule Preset Helper -->
         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-          <span style="font-size:11.5px;color:#94a3b8;font-weight:700;margin-right:4px;">Schedule Presets:</span>
           ${CRON_PRESETS.map(
             (p) => `
             <button type="button" class="sys-btn" data-cron-preset="${escapeHtml(p.expr)}" style="font-size:11px;padding:4px 9px;">
@@ -1094,35 +928,31 @@
           ).join('')}
         </div>
 
-        <!-- Add Cron Line Form -->
         <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
-          <div style="display:flex;flex-direction:column;gap:4px;width:190px;">
-            <label style="font-size:11px;color:#06b6d4;font-weight:700;">Schedule Expression</label>
-            <input type="text" class="sys-input" id="sys-cron-expr" value="${escapeHtml(state.newCronExpr)}" placeholder="*/5 * * * * or @reboot" style="font-family:'JetBrains Mono',Consolas,monospace;" />
+          <div style="display:flex;flex-direction:column;gap:4px;width:170px;">
+            <label style="font-size:11px;color:#06b6d4;font-weight:700;">Schedule</label>
+            <input type="text" class="sys-input" id="sys-cron-expr" value="${escapeHtml(state.newCronExpr)}" placeholder="*/5 * * * *" style="font-family:'JetBrains Mono',Consolas,monospace;" />
           </div>
-          <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:260px;">
-            <label style="font-size:11px;color:#10b981;font-weight:700;">Command / Script to Execute</label>
-            <input type="text" class="sys-input" id="sys-cron-cmd" value="${escapeHtml(state.newCronCmd)}" placeholder="/usr/bin/python3 /home/pi/projects/sensor_logger.py" style="font-family:'JetBrains Mono',Consolas,monospace;" />
+          <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:240px;">
+            <label style="font-size:11px;color:#10b981;font-weight:700;">Command</label>
+            <input type="text" class="sys-input" id="sys-cron-cmd" value="${escapeHtml(state.newCronCmd)}" placeholder="/usr/bin/python3 /home/pi/script.py" style="font-family:'JetBrains Mono',Consolas,monospace;" />
           </div>
-          <button type="button" class="sys-btn sys-btn-emerald" id="sys-cron-add" style="height:34px;">
-            + Add Cron Line
-          </button>
+          <button type="button" class="sys-btn sys-btn-emerald" id="sys-cron-add" style="height:34px;">+ Add</button>
         </div>
 
-        <!-- Active Crontab Entries -->
         <div class="sys-table-wrap">
           <table class="sys-table">
             <thead>
               <tr>
                 <th style="width:50px;">#</th>
-                <th>Crontab Entry (Schedule + Command)</th>
-                <th style="text-align:right;width:110px;">Remove</th>
+                <th>Crontab Entry</th>
+                <th style="text-align:right;width:100px;">Remove</th>
               </tr>
             </thead>
             <tbody>
               ${
                 state.cronLines.length === 0
-                  ? `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:24px;">No active cron jobs configured. Add a schedule above and click "Save Crontab to Pi".</td></tr>`
+                  ? `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:24px;">No active cron jobs configured.</td></tr>`
                   : state.cronLines
                       .map(
                         (line, idx) => `
@@ -1130,9 +960,7 @@
                     <td style="color:#64748b;font-family:'JetBrains Mono',Consolas,monospace;">${idx + 1}</td>
                     <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#f8fafc;">${escapeHtml(line)}</td>
                     <td style="text-align:right;">
-                      <button type="button" class="sys-btn sys-btn-danger" data-cron-del="${idx}" style="padding:3px 8px;font-size:11px;">
-                        ✕ Delete
-                      </button>
+                      <button type="button" class="sys-btn sys-btn-danger" data-cron-del="${idx}" style="padding:3px 8px;font-size:11px;">✕</button>
                     </td>
                   </tr>
                 `
@@ -1150,10 +978,7 @@
     return `
       <div class="sys-panel">
         <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;">🍓 Raspi-Config Hardware Interfaces & System Power</div>
-            <div style="font-size:12px;color:#94a3b8;">Toggle hardware buses (I2C, SPI, UART, 1-Wire, Camera, Fan) in <code>/boot/firmware/config.txt</code> and manage system power state.</div>
-          </div>
+          <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">Interfaces &amp; Power</div>
           <button type="button" class="sys-btn" id="sys-cfg-refresh">↻ Sync Config</button>
         </div>
 
@@ -1163,16 +988,11 @@
             return `
               <div class="sys-config-card">
                 <div>
-                  <div style="font-size:13.5px;font-weight:700;color:#f8fafc;display:flex;align-items:center;gap:8px;">
+                  <div style="font-size:13px;font-weight:700;color:#f8fafc;display:flex;align-items:center;gap:8px;">
                     <span>${escapeHtml(item.title)}</span>
-                    <span class="sys-badge ${isOn ? 'active' : 'inactive'}">${isOn ? 'ENABLED' : 'DISABLED'}</span>
+                    <span class="sys-badge ${isOn ? 'active' : 'inactive'}">${isOn ? 'ON' : 'OFF'}</span>
                   </div>
-                  <div style="font-size:12px;color:#94a3b8;margin-top:4px;line-height:1.45;">
-                    ${escapeHtml(item.desc)}
-                  </div>
-                  <div style="font-size:11px;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;margin-top:6px;">
-                    ${escapeHtml(item.dtparam)}
-                  </div>
+                  <div style="font-size:11.5px;color:#94a3b8;margin-top:3px;">${escapeHtml(item.desc)}</div>
                 </div>
                 <button type="button"
                         class="sys-switch ${isOn ? 'on' : ''}"
@@ -1184,19 +1004,11 @@
           }).join('')}
         </div>
 
-        <!-- Power Management Section -->
-        <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:4px;">
-          <div>
-            <div style="font-size:13.5px;font-weight:800;color:#fca5a5;">⚡ Raspberry Pi Power Actions</div>
-            <div style="font-size:12px;color:#94a3b8;">Safely reboot or halt the Raspberry Pi operating system over SSH.</div>
-          </div>
+        <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div style="font-size:13px;font-weight:700;color:#fca5a5;">System Power</div>
           <div style="display:flex;gap:10px;">
-            <button type="button" class="sys-btn sys-btn-warn" id="sys-power-reboot">
-              ↻ Reboot Raspberry Pi
-            </button>
-            <button type="button" class="sys-btn sys-btn-danger" id="sys-power-shutdown">
-              ⏻ Shutdown Raspberry Pi
-            </button>
+            <button type="button" class="sys-btn sys-btn-warn" id="sys-power-reboot">↻ Reboot</button>
+            <button type="button" class="sys-btn sys-btn-danger" id="sys-power-shutdown">⏻ Shutdown</button>
           </div>
         </div>
       </div>
@@ -1206,15 +1018,131 @@
   function formatOsBadge(osType, osLabel) {
     const t = String(osType || '').toLowerCase();
     if (t === 'kali-linux' || /kali/i.test(osLabel)) {
-      return `<span class="sys-badge" style="background:rgba(139,92,246,0.2);color:#d8b4fe;border:1px solid rgba(139,92,246,0.5);">🐉 Kali Linux</span>`;
+      return `<span class="sys-badge" style="background:rgba(139,92,246,0.2);color:#d8b4fe;border:1px solid rgba(139,92,246,0.5);">🐉 Kali</span>`;
     }
     if (t === 'raspberry-pi' || /raspberry|debian.*bookworm/i.test(osLabel)) {
-      return `<span class="sys-badge" style="background:rgba(255,42,109,0.18);color:#fda4af;border:1px solid rgba(255,42,109,0.45);">🍓 Raspberry Pi</span>`;
+      return `<span class="sys-badge" style="background:rgba(255,42,109,0.18);color:#fda4af;border:1px solid rgba(255,42,109,0.45);">🍓 RPi</span>`;
     }
     if (t === 'windows' || /windows/i.test(osLabel)) {
       return `<span class="sys-badge" style="background:rgba(59,130,246,0.18);color:#93c5fd;border:1px solid rgba(59,130,246,0.45);">🪟 Windows</span>`;
     }
     return `<span class="sys-badge" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border:1px solid rgba(16,185,129,0.4);">🐧 Linux</span>`;
+  }
+
+  function renderNetworkTab() {
+    return `
+      <div class="sys-panel">
+        <div class="sys-toolbar">
+          <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">SSH Port Forwarding &amp; Listening Sockets</div>
+          <button type="button" class="sys-btn" id="sys-net-refresh">↻ Refresh</button>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          ${TUNNEL_PRESETS.map(
+            (p, idx) => `
+            <button type="button" class="sys-btn" data-tunnel-preset="${idx}" style="font-size:11px;padding:4px 9px;">
+              ${escapeHtml(p.name)} (${p.localPort}→${p.remotePort})
+            </button>
+          `
+          ).join('')}
+        </div>
+
+        <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">
+          <div style="display:flex;flex-direction:column;gap:3px;flex:1;min-width:140px;">
+            <label style="font-size:10.5px;color:#94a3b8;font-weight:700;">Label</label>
+            <input type="text" class="sys-input" id="sys-fwd-label" value="${escapeHtml(state.tunnelForm.label)}" placeholder="Tunnel name" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;width:120px;">
+            <label style="font-size:10.5px;color:#06b6d4;font-weight:700;">Local Port</label>
+            <input type="number" class="sys-input" id="sys-fwd-local" value="${escapeHtml(state.tunnelForm.localPort)}" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;width:140px;">
+            <label style="font-size:10.5px;color:#10b981;font-weight:700;">Remote Host</label>
+            <input type="text" class="sys-input" id="sys-fwd-rhost" value="${escapeHtml(state.tunnelForm.remoteHost)}" />
+          </div>
+          <div style="display:flex;flex-direction:column;gap:3px;width:110px;">
+            <label style="font-size:10.5px;color:#10b981;font-weight:700;">Remote Port</label>
+            <input type="number" class="sys-input" id="sys-fwd-rport" value="${escapeHtml(state.tunnelForm.remotePort)}" />
+          </div>
+          <button type="button" class="sys-btn sys-btn-primary" id="sys-fwd-create" style="height:34px;">+ Forward</button>
+        </div>
+
+        <div class="sys-grid-2">
+          <div class="sys-table-wrap">
+            <table class="sys-table">
+              <thead>
+                <tr>
+                  <th>Local</th>
+                  <th>Remote</th>
+                  <th style="text-align:right;">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  state.forwards.length === 0
+                    ? `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:18px;">No active port forwards.</td></tr>`
+                    : state.forwards
+                        .map((f) => {
+                          const lPort = f.localPort || f.srcPort;
+                          const rHost = f.remoteHost || f.dstHost || '127.0.0.1';
+                          const rPort = f.remotePort || f.dstPort;
+                          const url = `http://127.0.0.1:${lPort}`;
+                          return `
+                      <tr>
+                        <td class="mono" style="color:#06b6d4;font-weight:700;">127.0.0.1:${lPort}</td>
+                        <td class="mono" style="color:#34d399;">${escapeHtml(rHost)}:${rPort}</td>
+                        <td style="text-align:right;white-space:nowrap;">
+                          <button type="button" class="sys-btn sys-btn-emerald" data-open-tunnel-url="${escapeHtml(url)}" style="padding:3px 7px;font-size:11px;">↗ Open</button>
+                          <button type="button" class="sys-btn sys-btn-danger" data-stop-tunnel-id="${escapeHtml(f.id || lPort)}" style="padding:3px 7px;font-size:11px;margin-left:4px;">Stop</button>
+                        </td>
+                      </tr>
+                    `;
+                        })
+                        .join('')
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="sys-table-wrap">
+            <table class="sys-table">
+              <thead>
+                <tr>
+                  <th>Proto</th>
+                  <th>Address</th>
+                  <th>Process</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${
+                  state.listeningSockets.length > 0
+                    ? state.listeningSockets
+                        .map((s) => {
+                          const addr =
+                            s.local ||
+                            s.address ||
+                            (s.localAddress
+                              ? `${s.localAddress}${s.port ? ':' + s.port : ''}`
+                              : `${s.ip || '0.0.0.0'}:${s.port || ''}`);
+                          return `
+                      <tr>
+                        <td class="mono" style="color:#06b6d4;font-weight:700;">${escapeHtml(s.proto || s.protocol || 'tcp')}</td>
+                        <td class="mono" style="font-weight:700;">${escapeHtml(addr)}</td>
+                        <td style="color:#94a3b8;font-size:11.5px;">${escapeHtml(s.process || s.program || s.name || s.state || 'LISTEN')}</td>
+                      </tr>
+                    `;
+                        })
+                        .join('')
+                    : state.rawSocketOutput
+                    ? `<tr><td colspan="3" class="mono" style="font-size:11px;color:#94a3b8;white-space:pre-wrap;">${escapeHtml(state.rawSocketOutput)}</td></tr>`
+                    : `<tr><td colspan="3" style="text-align:center;color:#64748b;padding:18px;">No listening sockets loaded.</td></tr>`
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function renderTailscaleTab() {
@@ -1228,240 +1156,178 @@
 
     return `
       <div class="sys-panel">
-        <!-- 1. Tailscale Mesh Node & Peer Topology Manager -->
+        <!-- 1. Tailscale Mesh Status & Peers -->
         <div class="sys-toolbar">
-          <div>
-            <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>🔗 Tailscale Mesh Node & Peer Topology Manager</span>
-              <span class="sys-badge active">● WireGuard Mesh Active (${escapeHtml(remote.tailnet || 'tailnet.ts.net')})</span>
-            </div>
-            <div style="font-size:12px;color:#94a3b8;">
-              Inspect active Tailscale IPv4/IPv6 addresses, MagicDNS domain, DERP relay status, ping Tailnet peers, or switch SSH session directly to any Kali Linux VM or Raspberry Pi peer.
-            </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:14.5px;font-weight:800;color:#f8fafc;">Tailscale Mesh</span>
+            <span class="sys-badge ${remote.tailscaleEnabled ? 'active' : 'inactive'}">
+              ${remote.tailscaleEnabled ? `● ${escapeHtml(remote.ip || 'Connected')}` : '○ Not Active'}
+            </span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="sys-btn sys-btn-emerald" id="sys-ts-enable-ssh" ${state.enablingTsSsh ? 'disabled' : ''}>
-              🔑 ${state.enablingTsSsh ? 'Enabling Tailscale SSH...' : 'Enable Tailscale SSH (tailscale up --ssh)'}
+              🔑 ${state.enablingTsSsh ? 'Enabling...' : 'Enable Tailscale SSH'}
             </button>
-            <button type="button" class="sys-btn" id="sys-ts-refresh">
-              ↻ Refresh Mesh
-            </button>
+            <button type="button" class="sys-btn" id="sys-ts-refresh">↻ Refresh</button>
           </div>
         </div>
 
-        <!-- Active Node Tailscale Summary Cards -->
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:10px;">
-          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #06b6d4;border-radius:9px;padding:10px 12px;">
-            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Active Node Tailscale IPv4</div>
-            <div style="font-size:16px;font-weight:800;color:#38bdf8;font-family:'JetBrains Mono',Consolas,monospace;margin-top:3px;">
-              ${escapeHtml(remote.ip || '100.104.28.64')}
+        ${
+          remote.ip || localHost.ip
+            ? `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;">
+            <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #06b6d4;border-radius:9px;padding:9px 12px;">
+              <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Node IPv4</div>
+              <div style="font-size:14px;font-weight:800;color:#38bdf8;font-family:'JetBrains Mono',Consolas,monospace;margin-top:2px;">
+                ${escapeHtml(remote.ip || '—')}
+              </div>
             </div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">Host: ${escapeHtml(remote.hostname || 'kali-vm')}</div>
+            <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #10b981;border-radius:9px;padding:9px 12px;">
+              <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;font-weight:700;">MagicDNS</div>
+              <div style="font-size:12.5px;font-weight:700;color:#34d399;font-family:'JetBrains Mono',Consolas,monospace;margin-top:3px;word-break:break-all;">
+                ${escapeHtml(remote.magicDns || remote.hostname || '—')}
+              </div>
+            </div>
+            <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #f59e0b;border-radius:9px;padding:9px 12px;">
+              <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tunnel</div>
+              <div style="font-size:13px;font-weight:800;color:${isDerp ? '#fbbf24' : '#34d399'};margin-top:3px;">
+                ${remote.ip ? (isDerp ? 'DERP Relay' : 'Direct P2P') : '—'}
+              </div>
+            </div>
+            <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #ff2a6d;border-radius:9px;padding:9px 12px;">
+              <div style="font-size:10px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tailscale SSH</div>
+              <div style="margin-top:4px;">
+                <span class="sys-badge ${remote.sshEnabled ? 'active' : 'inactive'}">
+                  ${remote.sshEnabled ? '● ENABLED' : '○ OFF'}
+                </span>
+              </div>
+            </div>
           </div>
+        `
+            : ''
+        }
 
-          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #8b5cf6;border-radius:9px;padding:10px 12px;">
-            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tailscale IPv6 (ULA)</div>
-            <div style="font-size:13px;font-weight:700;color:#d8b4fe;font-family:'JetBrains Mono',Consolas,monospace;margin-top:5px;word-break:break-all;">
-              ${escapeHtml(remote.ipv6 || 'fd7a:115c:a1e0::681c:40')}
-            </div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">WireGuard /128 Node Address</div>
-          </div>
-
-          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #10b981;border-radius:9px;padding:10px 12px;">
-            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">MagicDNS Domain</div>
-            <div style="font-size:13px;font-weight:800;color:#34d399;font-family:'JetBrains Mono',Consolas,monospace;margin-top:5px;word-break:break-all;">
-              ${escapeHtml(remote.magicDns || 'kali-vm.tailnet.ts.net')}
-            </div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">Tailnet: ${escapeHtml(remote.tailnet || 'tailnet.ts.net')}</div>
-          </div>
-
-          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #f59e0b;border-radius:9px;padding:10px 12px;">
-            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">DERP Region & Tunnel</div>
-            <div style="font-size:13.5px;font-weight:800;color:${isDerp ? '#fbbf24' : '#34d399'};margin-top:4px;">
-              ${isDerp ? 'DERP Relay' : 'Direct WireGuard P2P'} (${escapeHtml(remote.derpRegion || 'NYC')})
-            </div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">Local Windows: ${escapeHtml(localHost.ip || '100.64.10.5')}</div>
-          </div>
-
-          <div style="background:#090d16;border:1px solid #1e293b;border-left:3px solid #ff2a6d;border-radius:9px;padding:10px 12px;">
-            <div style="font-size:10.5px;color:#94a3b8;text-transform:uppercase;font-weight:700;">Tailscale SSH Status</div>
-            <div style="margin-top:5px;">
-              <span class="sys-badge ${remote.sshEnabled !== false ? 'active' : 'inactive'}">
-                ${remote.sshEnabled !== false ? '● ENABLED (Port 22 ACL)' : '○ DISABLED'}
-              </span>
-            </div>
-            <div style="font-size:11px;color:#64748b;margin-top:4px;">Daemon v${escapeHtml(remote.version || '1.76.6')}</div>
-          </div>
+        <div class="sys-table-wrap">
+          <table class="sys-table">
+            <thead>
+              <tr>
+                <th>Peer</th>
+                <th>Tailscale IP</th>
+                <th>OS</th>
+                <th>Relay / Latency</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                peers.length === 0
+                  ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">No Tailscale peers detected.</td></tr>`
+                  : peers
+                      .map((p) => {
+                        const pingInfo = state.pingResultsByIp[p.ip];
+                        const isPinging = state.pingingIp === p.ip;
+                        const relayStr = String(p.relay || 'direct').toLowerCase();
+                        const isPeerDerp = relayStr.includes('derp');
+                        const isLocal = relayStr === 'local';
+                        const latVal = pingInfo ? pingInfo.latencyMs : p.latencyMs;
+                        return `
+                          <tr>
+                            <td>
+                              <div style="font-weight:700;color:#f8fafc;display:flex;align-items:center;gap:6px;">
+                                <span style="width:7px;height:7px;border-radius:50%;background:${p.online !== false ? '#10b981' : '#64748b'};display:inline-block;"></span>
+                                <span>${escapeHtml(p.hostname)}</span>
+                              </div>
+                            </td>
+                            <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#38bdf8;font-weight:700;">${escapeHtml(p.ip)}</td>
+                            <td>${formatOsBadge(p.osType, p.os)}</td>
+                            <td>
+                              <span class="sys-badge ${isPeerDerp ? 'inactive' : 'active'}">
+                                ${isLocal ? 'Local' : isPeerDerp ? escapeHtml(p.relay) : 'Direct P2P'}
+                              </span>
+                              ${
+                                latVal !== undefined && latVal !== null
+                                  ? `<span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11px;margin-left:6px;color:#34d399;">${Number(latVal).toFixed(1)} ms</span>`
+                                  : ''
+                              }
+                            </td>
+                            <td style="text-align:right;white-space:nowrap;">
+                              <button type="button" class="sys-btn" data-ts-ping="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" style="padding:4px 8px;font-size:11px;" ${isPinging ? 'disabled' : ''}>
+                                ${isPinging ? '...' : 'Ping'}
+                              </button>
+                              <button type="button" class="sys-btn" data-ts-copy="${escapeHtml(p.ip)}" style="padding:4px 8px;font-size:11px;margin-left:4px;">Copy</button>
+                              <button type="button" class="sys-btn sys-btn-primary" data-ts-connect="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" data-ts-os="${escapeHtml(p.osType || 'linux-vm')}" style="padding:4px 9px;font-size:11px;margin-left:4px;">
+                                Connect
+                              </button>
+                            </td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
         </div>
 
-        <!-- Tailnet Peers Table -->
-        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-            <div style="font-size:13.5px;font-weight:800;color:#f8fafc;">
-              🌐 Tailnet Mesh Peers (${peers.length} nodes discovered)
-            </div>
-            <div style="font-size:11.5px;color:#94a3b8;">
-              Click <strong>Ping Peer</strong> to measure live WireGuard latency or <strong>Connect SSH / Switch Session</strong> to jump to that machine.
-            </div>
-          </div>
-
-          <div class="sys-table-wrap">
-            <table class="sys-table">
-              <thead>
-                <tr>
-                  <th>Peer Hostname</th>
-                  <th>Tailscale IP</th>
-                  <th>MagicDNS Name</th>
-                  <th>OS</th>
-                  <th>Tunnel / Relay & Latency</th>
-                  <th style="text-align:right;">Mesh Peer Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${peers
-                  .map((p) => {
-                    const pingInfo = state.pingResultsByIp[p.ip];
-                    const isPinging = state.pingingIp === p.ip;
-                    const relayStr = String(p.relay || 'direct').toLowerCase();
-                    const isPeerDerp = relayStr.includes('derp');
-                    const isLocal = relayStr === 'local';
-                    const latVal = pingInfo ? pingInfo.latencyMs : p.latencyMs;
-                    return `
-                      <tr>
-                        <td>
-                          <div style="font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:6px;">
-                            <span style="width:8px;height:8px;border-radius:50%;background:${p.online !== false ? '#10b981' : '#64748b'};display:inline-block;"></span>
-                            <span>${escapeHtml(p.hostname)}</span>
-                            ${p.isCurrentSession ? `<span class="sys-badge active" style="font-size:9.5px;padding:1px 6px;">ACTIVE</span>` : ''}
-                          </div>
-                          <div style="font-size:11px;color:#64748b;">${escapeHtml(p.os || '')}</div>
-                        </td>
-                        <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#38bdf8;font-weight:700;">
-                          ${escapeHtml(p.ip)}
-                        </td>
-                        <td style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;color:#cbd5e1;">
-                          ${escapeHtml(p.magicDns || `${p.hostname}.tailnet.ts.net`)}
-                        </td>
-                        <td>
-                          ${formatOsBadge(p.osType, p.os)}
-                        </td>
-                        <td>
-                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                            <span class="sys-badge ${isPeerDerp ? 'inactive' : 'active'}" style="${isPeerDerp ? 'color:#fbbf24;border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.14);' : ''}">
-                              ${isLocal ? '● Local Host' : isPeerDerp ? `⇄ DERP (${escapeHtml(p.relay)})` : '⚡ Direct P2P'}
-                            </span>
-                            ${
-                              latVal !== undefined && latVal !== null
-                                ? `<span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;font-weight:700;color:${pingInfo ? '#38bdf8' : '#34d399'};">
-                                    ${Number(latVal).toFixed(1)} ms${pingInfo ? ' (pong)' : ''}
-                                  </span>`
-                                : ''
-                            }
-                          </div>
-                        </td>
-                        <td style="text-align:right;white-space:nowrap;">
-                          <button type="button" class="sys-btn" data-ts-ping="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" style="padding:4px 8px;font-size:11px;" ${isPinging ? 'disabled' : ''}>
-                            ${isPinging ? '⏳ Pinging...' : '📡 Ping Peer'}
-                          </button>
-                          <button type="button" class="sys-btn" data-ts-copy="${escapeHtml(p.ip)}" style="padding:4px 8px;font-size:11px;margin-left:4px;">
-                            📋 Copy Tailscale IP
-                          </button>
-                          <button type="button" class="sys-btn" data-ts-scan-target="${escapeHtml(p.ip)}" style="padding:4px 8px;font-size:11px;margin-left:4px;" title="Load peer IP into Kali Port Scanner below">
-                            🎯 Audit Ports
-                          </button>
-                          <button type="button" class="sys-btn sys-btn-primary" data-ts-connect="${escapeHtml(p.ip)}" data-ts-host="${escapeHtml(p.hostname)}" data-ts-os="${escapeHtml(p.osType || 'linux-vm')}" style="padding:4px 9px;font-size:11px;margin-left:4px;">
-                            🔌 Connect SSH / Switch Session
-                          </button>
-                        </td>
-                      </tr>
-                    `;
-                  })
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- 2. Kali Linux Port & Service Recon Scanner -->
-        <div style="border-top:1px solid #1e293b;padding-top:14px;margin-top:4px;display:flex;flex-direction:column;gap:12px;">
+        <!-- 2. Port & Service Scan (Nmap / Socket Audit) -->
+        <div style="border-top:1px solid #1e293b;padding-top:14px;display:flex;flex-direction:column;gap:10px;">
           <div class="sys-toolbar">
-            <div>
-              <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;">
-                <span>🐉 Kali Linux Port & Service Recon Scanner (<code>nmap</code> / Socket Audit)</span>
-                <span class="sys-badge" style="background:rgba(139,92,246,0.2);color:#d8b4fe;border:1px solid rgba(139,92,246,0.45);">NETSEC RECON</span>
-              </div>
-              <div style="font-size:12px;color:#94a3b8;">
-                Run active TCP/UDP port discovery and service banner enumeration against <code>127.0.0.1</code> or any Tailnet peer IP (<code>100.x.y.z</code>).
-              </div>
-            </div>
+            <div style="font-size:14.5px;font-weight:800;color:#f8fafc;">Port &amp; Service Scan</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span style="font-size:11px;color:#94a3b8;font-weight:700;">Quick Targets:</span>
-              <button type="button" class="sys-btn" data-netsec-preset-ip="127.0.0.1" style="padding:3px 8px;font-size:11px;">127.0.0.1 (Local)</button>
-              <button type="button" class="sys-btn" data-netsec-preset-ip="100.104.28.64" style="padding:3px 8px;font-size:11px;">🐉 100.104.28.64 (kali-vm)</button>
-              <button type="button" class="sys-btn" data-netsec-preset-ip="100.88.14.12" style="padding:3px 8px;font-size:11px;">🍓 100.88.14.12 (raspberrypi-5)</button>
+              <button type="button" class="sys-btn" data-netsec-preset-ip="127.0.0.1" style="padding:3px 8px;font-size:11px;">127.0.0.1</button>
+              ${peers
+                .filter((p) => p.ip && p.online !== false)
+                .slice(0, 3)
+                .map(
+                  (p) =>
+                    `<button type="button" class="sys-btn" data-netsec-preset-ip="${escapeHtml(p.ip)}" style="padding:3px 8px;font-size:11px;">${escapeHtml(p.hostname || p.ip)}</button>`
+                )
+                .join('')}
             </div>
           </div>
 
-          <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
-            <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:220px;">
-              <label style="font-size:11px;color:#06b6d4;font-weight:700;">Target IP / Tailscale Peer IP</label>
-              <input type="text" class="sys-input" id="sys-netsec-target" value="${escapeHtml(state.netsecTarget)}" placeholder="127.0.0.1 or 100.104.28.64" style="font-family:'JetBrains Mono',Consolas,monospace;" />
+          <div style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;">
+            <div style="display:flex;flex-direction:column;gap:3px;flex:1;min-width:190px;">
+              <label style="font-size:10.5px;color:#06b6d4;font-weight:700;">Target IP</label>
+              <input type="text" class="sys-input" id="sys-netsec-target" value="${escapeHtml(state.netsecTarget)}" placeholder="127.0.0.1" style="font-family:'JetBrains Mono',Consolas,monospace;" />
             </div>
-            <div style="display:flex;flex-direction:column;gap:4px;width:230px;">
-              <label style="font-size:11px;color:#d8b4fe;font-weight:700;">Scan Profile</label>
+            <div style="display:flex;flex-direction:column;gap:3px;width:200px;">
+              <label style="font-size:10.5px;color:#d8b4fe;font-weight:700;">Profile</label>
               <select class="sys-input" id="sys-netsec-mode">
-                <option value="quick" ${state.netsecMode === 'quick' ? 'selected' : ''}>Quick Top Ports (nmap -F)</option>
-                <option value="full" ${state.netsecMode === 'full' ? 'selected' : ''}>Service & Banner Audit (nmap -sV)</option>
+                <option value="quick" ${state.netsecMode === 'quick' ? 'selected' : ''}>Quick (nmap -F)</option>
+                <option value="full" ${state.netsecMode === 'full' ? 'selected' : ''}>Service Audit (nmap -sV)</option>
               </select>
             </div>
             <button type="button" class="sys-btn sys-btn-primary" id="sys-netsec-run" style="height:34px;" ${state.netsecRunning ? 'disabled' : ''}>
-              ${state.netsecRunning ? '⏳ Running Nmap Recon...' : '🔍 Run Nmap / Socket Recon'}
+              ${state.netsecRunning ? 'Scanning...' : 'Run Scan'}
             </button>
           </div>
 
-          <div class="sys-grid-2">
-            <!-- Discovered Open Ports Table -->
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:12.5px;font-weight:700;color:#f8fafc;">
-                  Discovered Open Ports on <code>${escapeHtml(audit.target || state.netsecTarget)}</code> (${openPorts.length})
-                </span>
-                ${audit.durationMs ? `<span class="sys-badge active">${audit.durationMs} ms</span>` : ''}
-              </div>
+          ${
+            openPorts.length > 0 || audit.rawOutput
+              ? `
+            <div class="sys-grid-2">
               <div class="sys-table-wrap">
                 <table class="sys-table">
                   <thead>
                     <tr>
                       <th>Port</th>
-                      <th>Protocol</th>
-                      <th>State</th>
+                      <th>Proto</th>
                       <th>Service</th>
-                      <th>Version / Banner</th>
+                      <th>Version</th>
                     </tr>
                   </thead>
                   <tbody>
                     ${
                       openPorts.length === 0
-                        ? `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:20px;">No open ports listed yet. Click "Run Nmap / Socket Recon" above.</td></tr>`
+                        ? `<tr><td colspan="4" style="text-align:center;color:#64748b;padding:16px;">No open ports reported.</td></tr>`
                         : openPorts
                             .map(
                               (p) => `
                           <tr>
-                            <td style="font-family:'JetBrains Mono',Consolas,monospace;color:#38bdf8;font-weight:800;">
-                              ${escapeHtml(p.port)}
-                            </td>
-                            <td style="font-family:'JetBrains Mono',Consolas,monospace;text-transform:uppercase;font-size:11.5px;color:#94a3b8;">
-                              ${escapeHtml(p.protocol || 'tcp')}
-                            </td>
-                            <td>
-                              <span class="sys-badge active">${escapeHtml(p.state || 'open')}</span>
-                            </td>
-                            <td style="font-family:'JetBrains Mono',Consolas,monospace;font-weight:700;color:#f8fafc;">
-                              ${escapeHtml(p.service || 'unknown')}
-                            </td>
-                            <td style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11.5px;color:#cbd5e1;">
-                              ${escapeHtml(p.version || p.banner || 'Active Listener')}
-                            </td>
+                            <td class="mono" style="color:#38bdf8;font-weight:800;">${escapeHtml(p.port)}</td>
+                            <td class="mono" style="font-size:11px;color:#94a3b8;">${escapeHtml(p.protocol || 'tcp')}</td>
+                            <td class="mono" style="font-weight:700;">${escapeHtml(p.service || 'unknown')}</td>
+                            <td class="mono" style="font-size:11px;color:#cbd5e1;">${escapeHtml(p.version || p.banner || '—')}</td>
                           </tr>
                         `
                             )
@@ -1470,18 +1336,11 @@
                   </tbody>
                 </table>
               </div>
+              <div class="sys-log-viewer" id="sys-netsec-raw-output" style="min-height:140px;">${escapeHtml(audit.rawOutput || '')}</div>
             </div>
-
-            <!-- Raw Nmap / Recon Console Output -->
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              <div style="font-size:12.5px;font-weight:700;color:#06b6d4;font-family:'JetBrains Mono',Consolas,monospace;">
-                nmap ${state.netsecMode === 'full' ? '-sV -T4 --top-ports 100' : '-F -T4'} ${escapeHtml(audit.target || state.netsecTarget)}
-              </div>
-              <div class="sys-log-viewer" id="sys-netsec-raw-output" style="min-height:190px;">${escapeHtml(
-                audit.rawOutput || 'Ready to run Kali Nmap / Socket reconnaissance.'
-              )}</div>
-            </div>
-          </div>
+          `
+              : ''
+          }
         </div>
       </div>
     `;
@@ -1491,6 +1350,45 @@
     const mount = document.getElementById('system-mount');
     if (!mount) return;
     injectStyles();
+
+    if (!getSessionId()) {
+      const profiles = Array.isArray(window.PiApp?.state?.profiles) ? window.PiApp.state.profiles : [];
+      mount.innerHTML = `
+        <div class="empty-connect-shell">
+          <div class="empty-connect-card">
+            <div class="empty-connect-icon">⚙️</div>
+            <div class="empty-connect-title">System Administration Studio</div>
+            <div class="empty-connect-desc">
+              Connect a device to inspect processes, manage systemd services, open SSH tunnels, configure Tailscale, and edit cron jobs.
+            </div>
+            <div class="empty-connect-actions">
+              ${profiles
+                .slice(0, 3)
+                .map(
+                  (p) => `
+                  <button type="button" class="btn btn-emerald" data-sys-quick-connect="${escapeHtml(p.id)}">
+                    Connect ${escapeHtml(p.name || p.host)}
+                  </button>
+                `
+                )
+                .join('')}
+              <button type="button" class="btn btn-primary" id="sys-btn-open-connect">Manage / Scan Devices</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const connBtn = mount.querySelector('#sys-btn-open-connect');
+      if (connBtn) {
+        connBtn.addEventListener('click', () => window.PiApp?.openProfilesModal?.(false));
+      }
+      mount.querySelectorAll('[data-sys-quick-connect]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-sys-quick-connect');
+          if (pid) window.PiApp?.connectToProfile?.(pid);
+        });
+      });
+      return;
+    }
 
     let activePanelHtml = '';
     if (state.activeTab === 'processes') activePanelHtml = renderProcessesTab();
@@ -1509,12 +1407,11 @@
               <button type="button" class="sys-tab-btn ${state.activeTab === t.id ? 'active' : ''}" data-sys-tab="${t.id}">
                 <span>${t.icon}</span>
                 <span>${escapeHtml(t.label)}</span>
-                <span class="sys-tab-badge">${escapeHtml(t.badge)}</span>
               </button>
             `
             ).join('')}
           </div>
-          <button type="button" class="sys-btn" id="sys-refresh-all-btn">↻ Sync All System Tools</button>
+          <button type="button" class="sys-btn" id="sys-refresh-all-btn">↻ Sync Tab</button>
         </div>
 
         ${activePanelHtml}
@@ -1525,19 +1422,20 @@
   }
 
   function bindEvents(mount) {
-    // Tab switching
+    // Tab switching (lazy-loads data per active tab)
     mount.querySelectorAll('[data-sys-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.activeTab = btn.getAttribute('data-sys-tab') || 'processes';
         render();
+        refreshActiveTab(false);
       });
     });
 
     const refreshAllBtn = mount.querySelector('#sys-refresh-all-btn');
     if (refreshAllBtn) {
       refreshAllBtn.addEventListener('click', async () => {
-        await refreshAll();
-        showToast('System Studio synchronized with Raspberry Pi', 'success');
+        await refreshActiveTab(true);
+        showToast('System view refreshed', 'success');
       });
     }
 
@@ -1938,31 +1836,16 @@
         const ip = btn.getAttribute('data-ts-connect') || '';
         const host = btn.getAttribute('data-ts-host') || ip;
         const osType = btn.getAttribute('data-ts-os') || 'linux-vm';
-        const isKaliPeer = osType === 'kali-linux' || /kali/i.test(host) || ip === '100.104.28.64';
-        const isPiPeer = osType === 'raspberry-pi' || /raspberry|pi/i.test(host) || ip === '100.88.14.12';
+        const isKaliPeer = osType === 'kali-linux' || /kali/i.test(host);
 
         if (window.PiApp) {
           const profiles = Array.isArray(window.PiApp.state?.profiles) ? window.PiApp.state.profiles : [];
           const matchingProf = profiles.find(
-            (p) =>
-              p.host === ip ||
-              p.tailscaleIp === ip ||
-              (isKaliPeer && p.id === 'demo-kali-ts') ||
-              (isPiPeer && p.id === 'demo-pi5')
+            (p) => p.host === ip || p.tailscaleIp === ip || p.magicDns === host
           );
 
           if (matchingProf && typeof window.PiApp.connectToProfile === 'function') {
             await window.PiApp.connectToProfile(matchingProf.id);
-            await refreshTailscale();
-            return;
-          }
-          if (isKaliPeer && typeof window.PiApp.connectToProfile === 'function') {
-            await window.PiApp.connectToProfile('demo-kali-ts');
-            await refreshTailscale();
-            return;
-          }
-          if (isPiPeer && typeof window.PiApp.connectToProfile === 'function') {
-            await window.PiApp.connectToProfile('demo-pi5');
             await refreshTailscale();
             return;
           }
@@ -1975,8 +1858,8 @@
             const hostEl = document.getElementById('prof-host');
             const nameEl = document.getElementById('prof-name');
             if (hostEl) hostEl.value = ip;
-            if (nameEl) nameEl.value = `${host} (Tailscale ${ip})`;
-            showToast(`Pre-filled connection profile for Tailnet peer ${host} (${ip})`, 'info');
+            if (nameEl) nameEl.value = `${host} (Tailscale)`;
+            showToast(`Pre-filled device form for ${host} (${ip})`, 'info');
           }
         }
       });
@@ -2014,16 +1897,16 @@
           state.netsecResult = {
             target: res.target || target,
             mode: res.mode || mode,
-            durationMs: res.durationMs || 340,
+            durationMs: res.durationMs || 0,
             openPorts: Array.isArray(res.openPorts) ? res.openPorts : [],
             rawOutput: res.rawOutput || ''
           };
           showToast(
-            `Recon complete on ${target}: ${state.netsecResult.openPorts.length} open ports discovered`,
+            `Scan complete on ${target}: ${state.netsecResult.openPorts.length} open port(s)`,
             'success'
           );
         } catch (err) {
-          showToast(`NetSec audit failed: ${err.message}`, 'error');
+          showToast(`Port scan failed: ${err.message}`, 'error');
         } finally {
           state.netsecRunning = false;
           render();
@@ -2043,7 +1926,7 @@
           crontab: state.cronLines.join('\n')
         }
       });
-      showToast('Crontab saved to Raspberry Pi', 'success');
+      showToast('Crontab saved', 'success');
       render();
     } catch (err) {
       showToast(`Failed to save crontab: ${err.message}`, 'error');
@@ -2052,13 +1935,24 @@
 
   function init() {
     injectStyles();
+    window.addEventListener('pipulse:session-changed', () => {
+      resetDataState();
+      if (window.PiApp?.state?.activeView === 'system' && getSessionId()) {
+        refreshActiveTab(true);
+      } else {
+        render();
+      }
+    });
     render();
-    refreshAll();
+    if (getSessionId() && window.PiApp?.state?.activeView === 'system') {
+      refreshActiveTab(true);
+    }
   }
 
   window.PiSystem = {
     init,
     refreshAll,
+    refreshActiveTab,
     refreshProcesses,
     refreshServices,
     refreshNetwork,
@@ -2066,10 +1960,11 @@
     refreshCron,
     refreshRaspiConfig,
     switchTab: function (tabId) {
-      state.activeTab = tabId || 'processes';
+      const valid = TABS.some((t) => t.id === tabId);
+      state.activeTab = valid ? tabId : 'processes';
       render();
-      if (state.activeTab === 'tailscale') {
-        refreshTailscale();
+      if (getSessionId()) {
+        refreshActiveTab(false);
       }
     }
   };

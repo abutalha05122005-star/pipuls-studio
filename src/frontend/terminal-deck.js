@@ -85,44 +85,62 @@
    */
   function getSessionContext() {
     const appState = (window.PiApp && window.PiApp.state) || {};
-    const s = appState.activeSession || {};
+    const s = appState.activeSession || null;
     const t = appState.telemetry || {};
     const sid = String(getSessionId() || '');
-    const host = String(s.host || '');
+    if (!s && !sid) {
+      return {
+        connected: false,
+        osType: 'raspberry-pi',
+        isKali: false,
+        isVm: false,
+        isTailscale: false,
+        tailscaleIp: '',
+        host: '',
+        username: 'user',
+        hostname: 'disconnected',
+        osLabel: 'Disconnected',
+        routeLabel: 'No Active Session'
+      };
+    }
+    const sess = s || {};
+    const host = String(sess.host || '');
     const ts = (t && t.tailscale) || {};
     const osType =
-      s.osType ||
-      (s.systemInfo && s.systemInfo.osType) ||
+      sess.osType ||
+      (sess.systemInfo && sess.systemInfo.osType) ||
       t.osType ||
-      (s.username === 'kali' || /kali/i.test(sid) || /kali/i.test(host) || /kali/i.test(String(s.profileId || ''))
+      (sess.username === 'kali' || /kali/i.test(sid) || /kali/i.test(host)
         ? 'kali-linux'
         : 'raspberry-pi');
     const isTailscale = Boolean(
-      s.connectionVia === 'tailscale' ||
-        (s.systemInfo && s.systemInfo.connectionVia === 'tailscale') ||
-        (!s.connectionVia && t.connectionVia === 'tailscale') ||
+      sess.connectionVia === 'tailscale' ||
+        (sess.systemInfo && sess.systemInfo.connectionVia === 'tailscale') ||
+        (!sess.connectionVia && t.connectionVia === 'tailscale') ||
         host.startsWith('100.') ||
         host.endsWith('.ts.net') ||
-        s.authType === 'tailscale-ssh'
+        sess.authType === 'tailscale-ssh'
     );
     const tailscaleIp =
-      s.tailscaleIp ||
-      (s.systemInfo && s.systemInfo.tailscaleIp) ||
+      sess.tailscaleIp ||
+      (sess.systemInfo && sess.systemInfo.tailscaleIp) ||
       ts.ip ||
       (host.startsWith('100.') ? host : '');
     const isKali = osType === 'kali-linux';
     const isVm = osType === 'linux-vm';
+    const username = sess.username || (isKali ? 'kali' : 'pi');
     return {
+      connected: true,
       osType,
       isKali,
       isVm,
       isTailscale,
       tailscaleIp,
       host,
-      username: s.username || (isKali ? 'kali' : 'pi'),
-      hostname: t.hostname || (isKali ? 'kali-vm' : isVm ? 'linux-vm' : 'raspberrypi'),
-      osLabel: isKali ? '🐉 Kali Linux VM' : isVm ? '🐧 Linux VM' : '🍓 Raspberry Pi',
-      routeLabel: isTailscale ? `🔗 Tailscale Mesh (${tailscaleIp || '100.x.y.z'})` : '🏠 LAN'
+      username,
+      hostname: t.hostname || host || (isKali ? 'kali' : 'host'),
+      osLabel: `${username}@${host || t.hostname || 'host'}`,
+      routeLabel: isTailscale ? `Tailscale (${tailscaleIp || host})` : 'LAN SSH'
     };
   }
 
@@ -133,9 +151,11 @@
 
   function renderSessionBadgeHtml() {
     const ctx = getSessionContext();
+    if (!ctx.connected) {
+      return `<span class="piterm-sess-chip lan" title="No active SSH session">Disconnected</span>`;
+    }
     return `
-      <span class="piterm-sess-chip ${ctx.isKali ? 'kali' : ctx.isVm ? 'vm' : 'pi'}" title="Active shell target: ${escapeHtml(ctx.osType)}">${escapeHtml(ctx.osLabel)}</span>
-      <span class="piterm-sess-chip ${ctx.isTailscale ? 'ts' : 'lan'}" title="${ctx.isTailscale ? 'Routed over the Tailscale WireGuard mesh' : 'Routed over the local network'}">${escapeHtml(ctx.routeLabel)}</span>
+      <span class="piterm-sess-chip ${ctx.isKali ? 'kali' : ctx.isVm ? 'vm' : 'pi'}" title="${escapeHtml(ctx.routeLabel)}">${escapeHtml(ctx.osLabel)}</span>
     `;
   }
 
@@ -154,17 +174,16 @@
     initialized: false,
     mountContainer: null,
     mountMode: 'compact', // 'compact' | 'full'
+    deckOpen: false, // Collapsed by default behind "⚡ Macros & History" toggle
     tabs: [],
     activeTabId: null,
     tabCounter: 0,
     sudoEnabled: false,
     cmdHistory: [
       'vcgencmd measure_temp',
-      'pinout',
       'df -h',
       'free -h',
-      'ip -br addr',
-      'top -bn1 | head -n 20'
+      'ip -br addr'
     ],
     historyCursor: -1,
     snippets: [],
@@ -174,14 +193,17 @@
     execHistory: [],
     liveExecModal: null, // { title, command, sudo, running, stdout, stderr, exitCode, durationMs, timestamp }
     lastKnownSessionId: null,
-    wsCheckTimer: null
+    wsCheckTimer: null,
+    resizeObserver: null,
+    resizeDebounce: null,
+    lastCols: 100,
+    lastRows: 28
   };
 
   function getSessionId() {
     return (
       (window.PiApp && window.PiApp.state && window.PiApp.state.sessionId) ||
-      state.lastKnownSessionId ||
-      'demo-pi5'
+      ''
     );
   }
 
@@ -271,7 +293,9 @@
       text = parts[parts.length - 1].replace(/^\x1b\[[0-9;]*H/, '');
     }
 
-    // Strip cursor positioning sequences like \x1b[H, \x1b[1;1H, \x1b[K
+    // Handle erase-entire-line (\x1b[2K) by converting to carriage return overwrite
+    text = text.replace(/\x1b\[2K/g, '\r');
+    // Strip other cursor positioning / erase-to-EOL sequences like \x1b[H, \x1b[1;1H, \x1b[K, \x1b[0K
     text = text.replace(/\x1b\[[0-9;]*[ABCDEFGHJKSTf]/g, '');
 
     tab.rawLog += text.replace(/\x1b\[[0-9;]*m/g, '');
@@ -409,41 +433,103 @@
     const num = state.tabCounter;
     const termId = `term-${num}-${Date.now().toString(36)}`;
     const sessionId = getSessionId();
+    const ctx = getSessionContext();
+    const lines = sessionId
+      ? [
+          `\x1b[1;36mPiPulse SSH Shell\x1b[0m \x1b[90m[${ctx.osLabel}]\x1b[0m`,
+          `\x1b[90mConnecting to ${ctx.osLabel}...\x1b[0m`,
+          ''
+        ]
+      : [
+          `\x1b[1;36mPiPulse SSH Shell\x1b[0m`,
+          `\x1b[90mNo device connected. Select a device or click Connect in the top bar.\x1b[0m`,
+          ''
+        ];
     const tab = {
       id: termId,
-      title: customTitle || `Session ${num}`,
+      title: customTitle || `Shell ${num}`,
       sessionId,
       openedOnServer: false,
       connected: false,
-      lines: [
-        `\x1b[1;36mPiPulse Studio Interactive SSH Shell\x1b[0m \x1b[90m[${termId}]\x1b[0m`,
-        `\x1b[90mConnecting to Raspberry Pi session (${sessionId})...\x1b[0m`,
-        ''
-      ],
-      rawLog: `PiPulse Studio Interactive SSH Shell [${termId}]\n`,
+      lines,
+      rawLog: `PiPulse SSH Shell [${termId}]\n`,
       pendingCr: false,
       inputBuffer: ''
     };
     state.tabs.push(tab);
     state.activeTabId = tab.id;
-    openTabOnServer(tab);
+    if (sessionId) {
+      openTabOnServer(tab);
+    }
     render();
     return tab;
   }
 
+  function computeViewportSize() {
+    const scroller = state.mountContainer && state.mountContainer.querySelector('#piterm-viewport');
+    if (!scroller || scroller.clientWidth < 120 || scroller.clientHeight < 60) {
+      return { cols: state.lastCols || 100, rows: state.lastRows || 28 };
+    }
+    const cols = Math.max(40, Math.min(240, Math.floor((scroller.clientWidth - 24) / 7.6)));
+    const rows = Math.max(12, Math.min(80, Math.floor((scroller.clientHeight - 20) / 18.5)));
+    state.lastCols = cols;
+    state.lastRows = rows;
+    return { cols, rows };
+  }
+
+  function syncActiveTabResize() {
+    const sessionId = getSessionId();
+    const tab = state.tabs.find((t) => t.id === state.activeTabId);
+    if (!sessionId || !tab || !tab.openedOnServer || !isWsOpen()) return;
+    const prevCols = state.lastCols;
+    const prevRows = state.lastRows;
+    const { cols, rows } = computeViewportSize();
+    if (cols !== prevCols || rows !== prevRows) {
+      sendWs({
+        type: 'term:resize',
+        termId: tab.id,
+        sessionId,
+        cols,
+        rows
+      });
+    }
+  }
+
+  function updateTabDots() {
+    if (!state.mountContainer) return;
+    const connectedSession = Boolean(getSessionId());
+    state.mountContainer.querySelectorAll('.piterm-tab[data-tab-id]').forEach((el) => {
+      const id = el.getAttribute('data-tab-id');
+      const tab = state.tabs.find((t) => t.id === id);
+      const dot = el.querySelector('.piterm-tab-dot');
+      if (dot) {
+        dot.classList.toggle('online', Boolean(connectedSession && tab && tab.connected));
+      }
+    });
+  }
+
   function openTabOnServer(tab) {
     if (!tab) return;
-    tab.sessionId = getSessionId();
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      tab.openedOnServer = false;
+      tab.connected = false;
+      updateTabDots();
+      return;
+    }
+    tab.sessionId = sessionId;
+    const { cols, rows } = computeViewportSize();
     const sent = sendWs({
       type: 'term:open',
       termId: tab.id,
       sessionId: tab.sessionId,
-      cols: 100,
-      rows: 28
+      cols,
+      rows
     });
     if (sent) {
       tab.openedOnServer = true;
       tab.connected = true;
+      updateTabDots();
     }
   }
 
@@ -454,7 +540,7 @@
       state.activeTabId = tab.id;
     }
     if (!tab) {
-      tab = createTerminalTab('Session 1');
+      tab = createTerminalTab('Shell 1');
     }
     return tab;
   }
@@ -480,6 +566,13 @@
   async function sendInputToActiveTab(data, echoIfFallback = false) {
     const tab = getActiveTab();
     if (!tab) return;
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      toast('Connect to a device first', 'warning');
+      appendRawToTab(tab, `\r\n\x1b[33m[Not connected] Connect to a device in the top bar first.\x1b[0m\r\n`);
+      updateTerminalViewportOnly();
+      return;
+    }
 
     if (!tab.openedOnServer && isWsOpen()) {
       openTabOnServer(tab);
@@ -488,7 +581,7 @@
     const sent = sendWs({
       type: 'term:input',
       termId: tab.id,
-      sessionId: getSessionId(),
+      sessionId,
       data
     });
 
@@ -496,7 +589,7 @@
       // Fallback if WebSocket is still initializing: execute via REST /api/exec
       const cleanCmd = String(data).trim();
       if (!cleanCmd || cleanCmd === '\x03') return;
-      appendRawToTab(tab, `\r\n\x1b[1;32mpi@raspberrypi\x1b[0m:\x1b[1;34m~\x1b[0m$ ${cleanCmd}\r\n`);
+      appendRawToTab(tab, `\r\n${shellPrompt()}${cleanCmd}\r\n`);
       updateTerminalViewportOnly();
       if (cleanCmd === 'clear') {
         tab.lines = [''];
@@ -507,11 +600,11 @@
       try {
         const res = await apiCall('/api/exec', {
           method: 'POST',
-          body: { sessionId: getSessionId(), command: cleanCmd, sudo: false }
+          body: { sessionId, command: cleanCmd, sudo: false }
         });
         if (res.stdout) appendRawToTab(tab, res.stdout.endsWith('\n') ? res.stdout : res.stdout + '\n');
         if (res.stderr) appendRawToTab(tab, `\x1b[31m${res.stderr}\x1b[0m\n`);
-        appendRawToTab(tab, `\x1b[1;32mpi@raspberrypi\x1b[0m:\x1b[1;34m~\x1b[0m$ `);
+        appendRawToTab(tab, shellPrompt());
         updateTerminalViewportOnly();
       } catch (err) {
         appendRawToTab(tab, `\x1b[31mError: ${err.message}\x1b[0m\r\n`);
@@ -522,6 +615,10 @@
 
   function runCommandInTerminal(cmd) {
     if (!cmd) return;
+    if (!getSessionId()) {
+      toast('Connect to a device first', 'warning');
+      return;
+    }
     const tab = getActiveTab();
     const rawCmd = String(cmd).trim();
     if (!rawCmd) return;
@@ -547,6 +644,11 @@
   async function executeQuickCommand(command, sudo = false, title = '') {
     const cleanCmd = String(command || '').trim();
     if (!cleanCmd) return;
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      toast('Connect to a device first', 'warning');
+      return;
+    }
 
     state.liveExecModal = {
       title: title || cleanCmd,
@@ -566,7 +668,7 @@
       const res = await apiCall('/api/exec', {
         method: 'POST',
         body: {
-          sessionId: getSessionId(),
+          sessionId,
           command: cleanCmd,
           sudo: Boolean(sudo)
         }
@@ -663,6 +765,7 @@
     style.id = 'piterm-scoped-styles';
     style.textContent = `
       .piterm-root {
+        position: relative;
         display: flex;
         flex-direction: column;
         width: 100%;
@@ -672,16 +775,37 @@
         font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
         gap: 10px;
       }
-      .piterm-root.piterm-mode-full {
+      .piterm-root.piterm-deck-open:not(.piterm-mode-compact) {
         display: grid;
-        grid-template-columns: minmax(480px, 1.35fr) minmax(360px, 1fr);
+        grid-template-columns: minmax(420px, 1.45fr) minmax(320px, 1fr);
         gap: 12px;
         height: 100%;
         min-height: 0;
       }
-      @media (max-width: 1100px) {
-        .piterm-root.piterm-mode-full {
-          grid-template-columns: 1fr;
+      .piterm-root.piterm-mode-compact.piterm-deck-open .piterm-deck-card {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(440px, 94%);
+        z-index: 30;
+        box-shadow: -12px 0 36px rgba(0, 0, 0, 0.72);
+        border-color: #334155;
+      }
+      @media (max-width: 1180px) {
+        .piterm-root.piterm-deck-open:not(.piterm-mode-compact) {
+          display: flex;
+          flex-direction: column;
+        }
+        .piterm-root.piterm-deck-open .piterm-deck-card {
+          position: absolute;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: min(440px, 94%);
+          z-index: 30;
+          box-shadow: -12px 0 36px rgba(0, 0, 0, 0.72);
+          border-color: #334155;
         }
       }
       .piterm-shell-card, .piterm-deck-card {
@@ -742,6 +866,10 @@
         width: 7px;
         height: 7px;
         border-radius: 50%;
+        background: #475569;
+        transition: background 150ms ease, box-shadow 150ms ease;
+      }
+      .piterm-tab-dot.online {
         background: #10b981;
         box-shadow: 0 0 6px #10b981;
       }
@@ -1098,6 +1226,11 @@
         color: #f8fafc;
         font-size: 12px;
         outline: none;
+        color-scheme: dark;
+      }
+      .piterm-select option {
+        background: #0f172a;
+        color: #f8fafc;
       }
       .piterm-input:focus, .piterm-select:focus {
         border-color: #06b6d4;
@@ -1234,7 +1367,7 @@
 
     return `
       <div style="display:flex;align-items:center;gap:6px;">
-        <input type="text" id="piterm-snippet-search" class="piterm-input" style="flex:1;" placeholder="Search Pi commands (e.g. temp, gpio, disk, service)..." value="${escapeHtml(state.snippetSearch)}" />
+        <input type="text" id="piterm-snippet-search" class="piterm-input" style="flex:1;" placeholder="Search commands..." value="${escapeHtml(state.snippetSearch)}" />
       </div>
       <div class="piterm-cat-bar">
         ${CATEGORIES.map(
@@ -1366,16 +1499,18 @@
     if (!container) return;
 
     if (state.tabs.length === 0) {
-      createTerminalTab('Session 1');
+      createTerminalTab('Shell 1');
       return;
     }
 
     const activeTab = getActiveTab();
-    const isFull = state.mountMode === 'full';
+    const deckOpen = Boolean(state.deckOpen);
+    const hasSession = Boolean(getSessionId());
+    const modeClass = state.mountMode === 'compact' ? 'piterm-mode-compact' : 'piterm-mode-full';
 
     container.innerHTML = `
-      <div class="piterm-root ${isFull ? 'piterm-mode-full' : 'piterm-mode-compact'}">
-        <!-- Left / Main Interactive Multi-Tab SSH Terminal -->
+      <div class="piterm-root ${modeClass} ${deckOpen ? 'piterm-deck-open' : ''}">
+        <!-- Interactive Multi-Tab SSH Terminal -->
         <div class="piterm-shell-card">
           <div class="piterm-header">
             <div class="piterm-tabs" id="piterm-tabs-bar">
@@ -1383,7 +1518,7 @@
                 .map(
                   (t) => `
                 <div class="piterm-tab ${t.id === activeTab.id ? 'active' : ''}" data-tab-id="${escapeHtml(t.id)}">
-                  <span class="piterm-tab-dot"></span>
+                  <span class="piterm-tab-dot ${hasSession && t.connected ? 'online' : ''}"></span>
                   <span>${escapeHtml(t.title)}</span>
                   ${
                     state.tabs.length > 1
@@ -1394,67 +1529,59 @@
               `
                 )
                 .join('')}
-              <button type="button" class="piterm-btn" id="piterm-new-tab-btn" title="Open new SSH shell tab">+ New Shell</button>
+              <button type="button" class="piterm-btn" id="piterm-new-tab-btn" title="New SSH Shell Tab">+ Shell</button>
             </div>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <div id="piterm-session-badge" style="display:inline-flex;align-items:center;gap:5px;margin-right:4px;">
                 ${renderSessionBadgeHtml()}
               </div>
-              <button type="button" class="piterm-btn" id="piterm-clear-btn" title="Clear terminal output">Clear</button>
-              <button type="button" class="piterm-btn" id="piterm-reconnect-btn" title="Reconnect shell session">Reconnect</button>
-              <button type="button" class="piterm-btn" id="piterm-copy-btn" title="Copy session transcript">Copy</button>
-              <button type="button" class="piterm-btn" id="piterm-export-btn" title="Export session transcript to .log">Export .log</button>
+              <button type="button" class="piterm-btn ${deckOpen ? 'piterm-btn-primary' : ''}" id="piterm-toggle-deck-btn" title="Toggle Command Macros & Execution History">⚡ Macros &amp; History</button>
+              <button type="button" class="piterm-btn" id="piterm-clear-btn" title="Clear terminal">Clear</button>
+              <button type="button" class="piterm-btn" id="piterm-reconnect-btn" title="Reconnect shell">Reconnect</button>
+              <button type="button" class="piterm-btn" id="piterm-copy-btn" title="Copy transcript">Copy</button>
+              <button type="button" class="piterm-btn" id="piterm-export-btn" title="Export .log">Export</button>
             </div>
           </div>
 
-          <div class="piterm-viewport" id="piterm-viewport" tabindex="0" title="Click here to type directly into the interactive SSH terminal">
+          <div class="piterm-viewport" id="piterm-viewport" tabindex="0">
             <pre id="piterm-viewport-pre">${renderTabHtml(activeTab)}<span class="piterm-cursor">▋</span></pre>
           </div>
 
           <div class="piterm-powerbar">
             <div class="piterm-input-row">
-              <button type="button" class="piterm-sudo-toggle ${state.sudoEnabled ? 'active' : ''}" id="piterm-sudo-btn" title="Toggle automatic sudo prefix">
+              <button type="button" class="piterm-sudo-toggle ${state.sudoEnabled ? 'active' : ''}" id="piterm-sudo-btn" title="Prefix command with sudo">
                 SUDO ${state.sudoEnabled ? 'ON' : 'OFF'}
               </button>
               <input
                 type="text"
                 id="piterm-cmd-input"
                 class="piterm-cmd-input"
-                placeholder="Type a Raspberry Pi or Kali Linux command and press Enter (Up/Down for history)..."
+                placeholder="Enter command (Up/Down for history)..."
                 autocomplete="off"
                 spellcheck="false"
               />
               <button type="button" class="piterm-btn piterm-btn-primary" id="piterm-send-btn">Send</button>
-              <button type="button" class="piterm-btn piterm-btn-emerald" id="piterm-exec-modal-btn" title="Execute via /api/exec and inspect latency & exit code">Quick Exec</button>
-            </div>
-            <div class="piterm-quick-pills">
-              <span class="piterm-pill-label">Quick Send:</span>
-              <button type="button" class="piterm-qpill danger" data-qsend="CTRL_C">Ctrl+C</button>
-              <button type="button" class="piterm-qpill" data-qsend="clear">clear</button>
-              <button type="button" class="piterm-qpill ts" data-qsend="tailscale status">tailscale status</button>
-              <button type="button" class="piterm-qpill ts" data-qsend="tailscale netcheck">tailscale netcheck</button>
-              <button type="button" class="piterm-qpill kali" data-qsend="nmap -F 127.0.0.1">nmap -F 127.0.0.1</button>
-              <button type="button" class="piterm-qpill kali" data-qsend="ip -br a">ip -br a</button>
-              <button type="button" class="piterm-qpill" data-qsend="htop">htop</button>
-              <button type="button" class="piterm-qpill" data-qsend="pinout">pinout</button>
-              <button type="button" class="piterm-qpill" data-qsend="vcgencmd measure_temp">vcgencmd measure_temp</button>
-              <button type="button" class="piterm-qpill" data-qsend="df -h">df -h</button>
-              <button type="button" class="piterm-qpill" data-qsend="free -h">free -h</button>
+              <button type="button" class="piterm-btn piterm-btn-emerald" id="piterm-exec-modal-btn" title="Execute and inspect output">Exec</button>
+              <button type="button" class="piterm-qpill danger" data-qsend="CTRL_C" title="Send Ctrl+C">Ctrl+C</button>
+              <button type="button" class="piterm-qpill" data-qsend="clear" title="Clear screen">clear</button>
             </div>
           </div>
         </div>
 
         ${
-          isFull
+          deckOpen
             ? `
-          <!-- Right Column: Quick Command Deck & Script Studio -->
+          <!-- Toggleable Macros & Execution History Drawer (collapsed by default) -->
           <div class="piterm-deck-card">
             <div class="piterm-header">
               <div style="display:flex;align-items:center;gap:6px;">
-                <button type="button" class="piterm-btn ${state.activeDeckTab === 'snippets' ? 'piterm-btn-primary' : ''}" data-deck-tab="snippets">Command Deck (${state.snippets.length})</button>
+                <button type="button" class="piterm-btn ${state.activeDeckTab === 'snippets' ? 'piterm-btn-primary' : ''}" data-deck-tab="snippets">Macros (${state.snippets.length})</button>
                 <button type="button" class="piterm-btn ${state.activeDeckTab === 'history' ? 'piterm-btn-primary' : ''}" data-deck-tab="history">History</button>
               </div>
-              <button type="button" class="piterm-btn piterm-btn-emerald" data-deck-tab="create">+ New Macro</button>
+              <div style="display:flex;align-items:center;gap:5px;">
+                <button type="button" class="piterm-btn piterm-btn-emerald" data-deck-tab="create">+ New</button>
+                <button type="button" class="piterm-btn" id="piterm-close-deck-btn" title="Hide Macros & History">✕</button>
+              </div>
             </div>
             <div class="piterm-deck-body" id="piterm-deck-body">
               ${renderDeckContentHtml()}
@@ -1497,6 +1624,25 @@
       });
     });
 
+    const toggleDeckBtn = container.querySelector('#piterm-toggle-deck-btn');
+    if (toggleDeckBtn) {
+      toggleDeckBtn.onclick = () => {
+        state.deckOpen = !state.deckOpen;
+        if (state.deckOpen && state.activeDeckTab === 'history') {
+          loadHistory();
+        }
+        render();
+      };
+    }
+
+    const closeDeckBtn = container.querySelector('#piterm-close-deck-btn');
+    if (closeDeckBtn) {
+      closeDeckBtn.onclick = () => {
+        state.deckOpen = false;
+        render();
+      };
+    }
+
     const newTabBtn = container.querySelector('#piterm-new-tab-btn');
     if (newTabBtn) {
       newTabBtn.onclick = () => createTerminalTab();
@@ -1515,8 +1661,13 @@
     const reconnectBtn = container.querySelector('#piterm-reconnect-btn');
     if (reconnectBtn) {
       reconnectBtn.onclick = () => {
+        const sid = getSessionId();
+        if (!sid) {
+          toast('Connect to a device first', 'warning');
+          return;
+        }
         const tab = getActiveTab();
-        appendRawToTab(tab, `\r\n\x1b[33m[Reconnecting shell session (${getSessionId()})...]\x1b[0m\r\n`);
+        appendRawToTab(tab, `\r\n\x1b[33m[Reconnecting shell session...]\x1b[0m\r\n`);
         openTabOnServer(tab);
         updateTerminalViewportOnly();
         toast('Reconnected SSH terminal session', 'info');
@@ -1532,28 +1683,85 @@
     // Direct keyboard capture inside the terminal viewport box
     const viewport = container.querySelector('#piterm-viewport');
     if (viewport) {
-      viewport.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.key.toLowerCase() === 'c') {
-          const sel = window.getSelection && window.getSelection().toString();
-          if (sel) return; // allow normal copy if text is selected
-          e.preventDefault();
-          const tab = getActiveTab();
-          tab.inputBuffer = '';
-          sendInputToActiveTab('\x03', false);
-          updateTerminalViewportOnly();
-          return;
-        }
-        if (e.ctrlKey && e.key.toLowerCase() === 'l') {
-          e.preventDefault();
-          const tab = getActiveTab();
-          tab.lines = [''];
-          tab.inputBuffer = '';
-          updateTerminalViewportOnly();
-          return;
-        }
-        if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (state.resizeObserver) {
+        try { state.resizeObserver.disconnect(); } catch (_) {}
+      }
+      if (typeof ResizeObserver === 'function') {
+        state.resizeObserver = new ResizeObserver(() => {
+          if (state.resizeDebounce) clearTimeout(state.resizeDebounce);
+          state.resizeDebounce = setTimeout(syncActiveTabResize, 120);
+        });
+        state.resizeObserver.observe(viewport);
+      }
 
+      viewport.addEventListener('keydown', (e) => {
+        const keyLower = String(e.key || '').toLowerCase();
         const tab = getActiveTab();
+        const livePty = Boolean(getSessionId() && isWsOpen());
+
+        if (e.ctrlKey && !e.altKey && !e.metaKey) {
+          if (keyLower === 'c') {
+            const sel = window.getSelection && window.getSelection().toString();
+            if (sel) return; // allow normal copy if text is selected
+            e.preventDefault();
+            tab.inputBuffer = '';
+            sendInputToActiveTab('\x03', false);
+            updateTerminalViewportOnly();
+            return;
+          }
+          if (keyLower === 'd') {
+            e.preventDefault();
+            sendInputToActiveTab('\x04', false);
+            return;
+          }
+          if (keyLower === 'z') {
+            e.preventDefault();
+            sendInputToActiveTab('\x1a', false);
+            return;
+          }
+          if (keyLower === 'l') {
+            e.preventDefault();
+            tab.lines = [''];
+            tab.inputBuffer = '';
+            if (livePty) sendInputToActiveTab('\x0c', false);
+            updateTerminalViewportOnly();
+            return;
+          }
+          return;
+        }
+        if (e.altKey || e.metaKey) return;
+
+        // Live interactive PTY mode: stream keys straight to SSH shell (supports arrows, tab completion, hidden sudo password)
+        if (livePty) {
+          const specialSeq = {
+            Enter: '\r',
+            Backspace: '\x7f',
+            Tab: '\t',
+            Escape: '\x1b',
+            ArrowUp: '\x1b[A',
+            ArrowDown: '\x1b[B',
+            ArrowRight: '\x1b[C',
+            ArrowLeft: '\x1b[D',
+            Home: '\x1b[H',
+            End: '\x1b[F',
+            Delete: '\x1b[3~'
+          }[e.key];
+
+          if (specialSeq) {
+            e.preventDefault();
+            tab.inputBuffer = '';
+            sendInputToActiveTab(specialSeq, false);
+            return;
+          }
+          if (e.key.length === 1) {
+            e.preventDefault();
+            tab.inputBuffer = '';
+            sendInputToActiveTab(e.key, false);
+          }
+          return;
+        }
+
+        // Offline / REST fallback buffer mode
         if (e.key === 'Enter') {
           e.preventDefault();
           const buffered = tab.inputBuffer || '';
@@ -1565,12 +1773,9 @@
           if (tab.inputBuffer && tab.inputBuffer.length > 0) {
             tab.inputBuffer = tab.inputBuffer.slice(0, -1);
             updateTerminalViewportOnly();
-          } else {
-            sendInputToActiveTab('\x7f', false);
           }
         } else if (e.key === 'Tab') {
           e.preventDefault();
-          sendInputToActiveTab('\t', false);
         } else if (e.key.length === 1) {
           e.preventDefault();
           tab.inputBuffer = (tab.inputBuffer || '') + e.key;
@@ -1583,7 +1788,9 @@
         if (pasted) {
           e.preventDefault();
           const tab = getActiveTab();
-          if (pasted.includes('\n')) {
+          if (getSessionId() && isWsOpen()) {
+            sendInputToActiveTab(pasted.replace(/\r?\n/g, '\r'), false);
+          } else if (pasted.includes('\n')) {
             const full = (tab.inputBuffer || '') + pasted;
             tab.inputBuffer = '';
             sendInputToActiveTab(full, true);
@@ -1647,11 +1854,11 @@
       execModalBtn.onclick = () => {
         const val = cmdInput ? cmdInput.value.trim() : '';
         if (!val) {
-          toast('Enter a command first or click a Command Card', 'info');
+          toast('Enter a command first', 'info');
           return;
         }
         cmdInput.value = '';
-        executeQuickCommand(val, state.sudoEnabled, 'Ad-Hoc Command Execution');
+        executeQuickCommand(val, state.sudoEnabled, 'Command Output');
       };
     }
 
@@ -1660,14 +1867,18 @@
         const cmd = btn.getAttribute('data-qsend');
         if (cmd === 'CTRL_C') {
           sendInputToActiveTab('\x03', false);
-          appendRawToTab(getActiveTab(), '^C\r\n');
-          updateTerminalViewportOnly();
+          if (!isWsOpen()) {
+            appendRawToTab(getActiveTab(), '^C\r\n');
+            updateTerminalViewportOnly();
+          }
         } else if (cmd === 'clear') {
           const tab = getActiveTab();
           tab.lines = [''];
           tab.rawLog = '';
           updateTerminalViewportOnly();
-          sendInputToActiveTab('clear\n', false);
+          if (getSessionId()) {
+            sendInputToActiveTab('clear\n', false);
+          }
         } else {
           runCommandInTerminal(cmd);
         }
@@ -1818,7 +2029,9 @@
       tab = getActiveTab();
     }
     if (!tab) return;
+    const wasConnected = tab.connected;
     tab.connected = true;
+    if (!wasConnected) updateTabDots();
     appendRawToTab(tab, msg.data || '');
     if (tab.id === state.activeTabId) {
       updateTerminalViewportOnly();
@@ -1831,6 +2044,7 @@
     if (!tab) return;
     tab.connected = false;
     tab.openedOnServer = false;
+    updateTabDots();
     appendRawToTab(tab, `\r\n\x1b[33m[Shell process exited. Click Reconnect to start a new shell.]\x1b[0m\r\n`);
     if (tab.id === state.activeTabId) {
       updateTerminalViewportOnly();
@@ -1852,27 +2066,42 @@
 
     window.addEventListener('pipulse:session-changed', () => {
       updateSessionBadge();
-    });
-
-    // Monitor WS readiness & session switches so tabs auto-open seamlessly
-    state.wsCheckTimer = setInterval(() => {
-      updateSessionBadge();
       const currentSession = getSessionId();
-      if (state.lastKnownSessionId && state.lastKnownSessionId !== currentSession) {
+      if (!currentSession) {
+        state.lastKnownSessionId = null;
+        state.tabs.forEach((t) => {
+          t.openedOnServer = false;
+          t.connected = false;
+          appendRawToTab(t, `\r\n\x1b[33m[Disconnected from device]\x1b[0m\r\n`);
+        });
+        updateTabDots();
+        updateTerminalViewportOnly();
+      } else {
         state.lastKnownSessionId = currentSession;
         const ctx = getSessionContext();
         state.tabs.forEach((t) => {
           t.openedOnServer = false;
           appendRawToTab(
             t,
-            `\r\n\x1b[36m[Switched active session -> ${ctx.osLabel} (${currentSession}) via ${ctx.routeLabel}]\x1b[0m\r\n`
+            `\r\n\x1b[36m[Connected -> ${ctx.osLabel} via ${ctx.routeLabel}]\x1b[0m\r\n`
           );
-          openTabOnServer(t);
+          if (isWsOpen()) {
+            openTabOnServer(t);
+          }
         });
         updateTerminalViewportOnly();
-      } else {
-        state.lastKnownSessionId = currentSession;
       }
+    });
+
+    // Monitor WS readiness so tabs auto-open seamlessly when connected
+    state.wsCheckTimer = setInterval(() => {
+      updateSessionBadge();
+      const currentSession = getSessionId();
+      if (!currentSession) {
+        state.lastKnownSessionId = null;
+        return;
+      }
+      state.lastKnownSessionId = currentSession;
 
       if (isWsOpen()) {
         state.tabs.forEach((t) => {
@@ -1898,12 +2127,19 @@
       typeof containerEl === 'string' ? document.querySelector(containerEl) : containerEl;
     if (!resolved) return;
 
+    if (state.resizeObserver) {
+      try { state.resizeObserver.disconnect(); } catch (_) {}
+      state.resizeObserver = null;
+    }
+    if (state.mountContainer && state.mountContainer !== resolved) {
+      state.mountContainer.innerHTML = '';
+    }
     state.mountContainer = resolved;
     state.mountMode =
       mode || (resolved.id === 'terminal-full-mount' ? 'full' : 'compact');
 
     if (state.tabs.length === 0) {
-      createTerminalTab('Session 1');
+      createTerminalTab('Shell 1');
     } else {
       render();
     }

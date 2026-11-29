@@ -8,10 +8,18 @@ const profileStore = require('./profile-store');
 
 const POSIX = path.posix;
 
+function isTestMode() {
+  return process.env.PIPULSE_TEST_MODE === '1';
+}
+
+function quotePosix(p) {
+  return `'${String(p ?? '').replace(/'/g, "'\\''")}'`;
+}
+
 function buildSecurityInfo({
   isKali = false,
   isTailscale = false,
-  fingerprint,
+  fingerprint = '',
   hostKeyStatus = 'verified',
   hostKeyVerified = true
 } = {}) {
@@ -20,11 +28,7 @@ function buildSecurityInfo({
     vaultCipher: 'AES-256-GCM (Scrypt KDF)',
     hostKeyVerified,
     hostKeyStatus,
-    fingerprint:
-      fingerprint ||
-      (isKali
-        ? 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK'
-        : 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k'),
+    fingerprint: fingerprint || '',
     sshCipher: isTailscale ? 'WireGuard ChaCha20-Poly1305 + SSH-2.0' : 'chacha20-poly1305@openssh.com',
     kexAlgorithm: 'curve25519-sha256',
     loopbackIsolated: true
@@ -1107,22 +1111,50 @@ function createDemoSftpAdapter(demoState) {
   };
 }
 
-function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
-  const getSftp = () =>
-    new Promise((resolve, reject) => {
+function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi', execSudoFn = null) {
+  let cachedSftp = null;
+  let pendingSftpPromise = null;
+
+  const getSftp = () => {
+    if (cachedSftp) {
+      return Promise.resolve(cachedSftp);
+    }
+    if (pendingSftpPromise) {
+      return pendingSftpPromise;
+    }
+    pendingSftpPromise = new Promise((resolve, reject) => {
       conn.sftp((err, sftp) => {
+        pendingSftpPromise = null;
         if (err) return reject(err);
+        cachedSftp = sftp;
+        const clearCache = () => {
+          if (cachedSftp === sftp) cachedSftp = null;
+        };
+        sftp.once('close', clearCache);
+        sftp.once('end', clearCache);
+        sftp.once('error', clearCache);
         resolve(sftp);
       });
     });
+    return pendingSftpPromise;
+  };
 
   const adapter = {
+    close() {
+      if (cachedSftp) {
+        try {
+          cachedSftp.end();
+        } catch (_) {}
+        cachedSftp = null;
+      }
+      pendingSftpPromise = null;
+    },
+
     async listDir(remotePath = defaultHome) {
       const norm = normalizeRemotePath(remotePath, defaultHome);
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.readdir(norm, (err, list) => {
-          sftp.end();
           if (err) return reject(err);
           const items = (list || []).map((item) => {
             const isDirectory = item.longname
@@ -1160,7 +1192,6 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.stat(norm, (err, stats) => {
-          sftp.end();
           if (err) return reject(err);
           const isDirectory = typeof stats.isDirectory === 'function' ? stats.isDirectory() : Boolean(stats.isDirectory);
           const octalMode = modeNumberToOctal(stats.mode, isDirectory);
@@ -1189,11 +1220,9 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
         const stream = sftp.createReadStream(norm);
         stream.on('data', (chunk) => chunks.push(chunk));
         stream.on('error', (err) => {
-          sftp.end();
           reject(err);
         });
         stream.on('close', () => {
-          sftp.end();
           const buf = Buffer.concat(chunks);
           resolve(encoding ? buf.toString(encoding) : buf);
         });
@@ -1209,7 +1238,13 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       if (options && options.sudo) {
         const tempPath = `/tmp/.pipulse-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         await adapter.writeFile(tempPath, buf, { sudo: false });
-        await execCommandFn(`sudo mv "${tempPath}" "${norm}"`);
+        const mvCmd = `mv -f ${quotePosix(tempPath)} ${quotePosix(norm)}`;
+        const runner = typeof execSudoFn === 'function' ? execSudoFn : (c) => execCommandFn(`sudo ${c}`);
+        const res = await runner(mvCmd);
+        if (res && res.exitCode && res.exitCode !== 0) {
+          await execCommandFn(`rm -f ${quotePosix(tempPath)}`).catch(() => {});
+          throw new Error((res.stderr || res.stdout || `sudo write failed for ${norm}`).trim());
+        }
         return { ok: true, path: norm, size: buf.length };
       }
 
@@ -1217,11 +1252,9 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       return new Promise((resolve, reject) => {
         const stream = sftp.createWriteStream(norm);
         stream.on('error', (err) => {
-          sftp.end();
           reject(err);
         });
         stream.on('close', () => {
-          sftp.end();
           resolve({ ok: true, path: norm, size: buf.length });
         });
         stream.end(buf);
@@ -1230,7 +1263,10 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
 
     async mkdir(remotePath) {
       const norm = normalizeRemotePath(remotePath, defaultHome);
-      await execCommandFn(`mkdir -p "${norm}"`);
+      const res = await execCommandFn(`mkdir -p ${quotePosix(norm)} 2>&1`);
+      if (res && res.exitCode && res.exitCode !== 0) {
+        throw new Error((res.stdout || res.stderr || `Failed to create directory ${norm}`).trim());
+      }
       return { ok: true, path: norm };
     },
 
@@ -1240,7 +1276,6 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.rename(normOld, normNew, (err) => {
-          sftp.end();
           if (err) return reject(err);
           resolve({ ok: true, oldPath: normOld, newPath: normNew });
         });
@@ -1252,7 +1287,10 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       if (norm === '/' || norm === '/home') {
         throw new Error(`Refusing to delete protected path: ${norm}`);
       }
-      await execCommandFn(`rm -rf "${norm}"`);
+      const res = await execCommandFn(`rm -rf ${quotePosix(norm)} 2>&1`);
+      if (res && res.exitCode && res.exitCode !== 0) {
+        throw new Error((res.stdout || res.stderr || `Failed to delete ${norm}`).trim());
+      }
       return { ok: true, path: norm };
     },
 
@@ -1263,7 +1301,6 @@ function createRealSftpAdapter(conn, execCommandFn, defaultHome = '/home/pi') {
       const sftp = await getSftp();
       return new Promise((resolve, reject) => {
         sftp.chmod(norm, modeInt, (err) => {
-          sftp.end();
           if (err) return reject(err);
           resolve({
             ok: true,
@@ -1952,16 +1989,18 @@ class SshManager {
   constructor() {
     this.sessions = new Map();
     this.activeSessionId = null;
-    this._ensureDefaultDemoSession();
   }
 
   _ensureDefaultDemoSession() {
+    if (!isTestMode()) {
+      throw new Error('Demo simulator is disabled outside PIPULSE_TEST_MODE=1.');
+    }
     if (!this.sessions.has('demo-pi5')) {
       const demoState = createInitialDemoState('raspberry-pi');
       const session = {
         sessionId: 'demo-pi5',
         profileId: 'demo-pi5',
-        name: 'Raspberry Pi 5 (Live Simulator)',
+        name: 'Raspberry Pi 5 (Test Mock)',
         connected: true,
         mode: 'demo',
         host: 'raspberrypi.local',
@@ -1971,6 +2010,7 @@ class SshManager {
         connectionVia: 'lan',
         tailscaleIp: '100.88.14.12',
         magicDns: 'raspberrypi-5.tailnet.ts.net',
+        defaultRemotePath: '/home/pi',
         connectedAt: Date.now(),
         systemInfo: {
           hostname: 'raspberrypi',
@@ -1985,7 +2025,11 @@ class SshManager {
           tailscaleIp: '100.88.14.12',
           magicDns: 'raspberrypi-5.tailnet.ts.net'
         },
-        securityInfo: buildSecurityInfo({ isKali: false, isTailscale: false }),
+        securityInfo: buildSecurityInfo({
+          isKali: false,
+          isTailscale: false,
+          fingerprint: 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k'
+        }),
         demoState,
         sftpAdapter: createDemoSftpAdapter(demoState),
         conn: null,
@@ -2000,11 +2044,14 @@ class SshManager {
   }
 
   _buildKaliDemoSession(sessionId = 'demo-kali-ts', profileOrConfig = {}) {
+    if (!isTestMode()) {
+      throw new Error('Demo simulator is disabled outside PIPULSE_TEST_MODE=1.');
+    }
     const demoState = createInitialDemoState('kali-linux');
     return {
       sessionId,
       profileId: profileOrConfig.id || sessionId,
-      name: profileOrConfig.name || 'Kali Linux VM (Tailscale Mesh Simulator)',
+      name: profileOrConfig.name || 'Kali Linux VM (Test Mock)',
       connected: true,
       mode: 'demo',
       host: profileOrConfig.host || '100.104.28.64',
@@ -2014,6 +2061,7 @@ class SshManager {
       connectionVia: 'tailscale',
       tailscaleIp: profileOrConfig.tailscaleIp || '100.104.28.64',
       magicDns: profileOrConfig.magicDns || 'kali-vm.tailnet.ts.net',
+      defaultRemotePath: '/home/kali',
       connectedAt: Date.now(),
       systemInfo: {
         hostname: 'kali-vm',
@@ -2028,7 +2076,11 @@ class SshManager {
         tailscaleIp: profileOrConfig.tailscaleIp || '100.104.28.64',
         magicDns: profileOrConfig.magicDns || 'kali-vm.tailnet.ts.net'
       },
-      securityInfo: buildSecurityInfo({ isKali: true, isTailscale: true }),
+      securityInfo: buildSecurityInfo({
+        isKali: true,
+        isTailscale: true,
+        fingerprint: 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK'
+      }),
       demoState,
       sftpAdapter: createDemoSftpAdapter(demoState),
       conn: null,
@@ -2062,26 +2114,31 @@ class SshManager {
 
     const reqId = profileOrConfig.sessionId || profileOrConfig.id || '';
     const reqHost = String(profileOrConfig.host || '').trim();
+    const reqAuthType = String(profileOrConfig.authType || '').trim().toLowerCase();
+    const reqMode = String(profileOrConfig.mode || '').trim().toLowerCase();
+
     const isKaliTarget =
       reqId === 'demo-kali-ts' ||
       profileOrConfig.osType === 'kali-linux' ||
       profileOrConfig.username === 'kali' ||
       /kali/i.test(reqHost) ||
-      /kali/i.test(profileOrConfig.name || '') ||
-      reqHost === '100.104.28.64';
+      /kali/i.test(profileOrConfig.name || '');
 
-    const isDemo =
-      profileOrConfig.authType === 'demo' ||
-      profileOrConfig.mode === 'demo' ||
+    const wantsMock =
+      reqAuthType === 'demo' ||
+      reqAuthType === 'test-mock' ||
+      reqMode === 'demo' ||
       reqHost === 'demo' ||
       reqId === 'demo-pi5' ||
-      reqId === 'demo-kali-ts' ||
-      reqHost === '100.104.28.64' ||
-      reqHost === 'kali-vm.tailnet.ts.net' ||
-      (!reqHost && !profileOrConfig.authType);
+      reqId === 'demo-kali-ts';
 
-    if (isDemo) {
-      const isKaliDemo = Boolean(isKaliTarget || reqHost.startsWith('100.'));
+    if (wantsMock) {
+      if (!isTestMode()) {
+        throw new Error(
+          'Demo simulator is disabled. Please select SSH Password, SSH Key, or Tailscale SSH to connect to a real device.'
+        );
+      }
+      const isKaliDemo = Boolean(isKaliTarget || reqHost === '100.104.28.64');
       const sessionId = reqId || (isKaliDemo ? 'demo-kali-ts' : 'demo-pi5');
       let session = this.sessions.get(sessionId);
       if (!session) {
@@ -2093,7 +2150,7 @@ class SshManager {
           session = {
             sessionId,
             profileId: profileOrConfig.id || sessionId,
-            name: profileOrConfig.name || 'Raspberry Pi 5 (Live Simulator)',
+            name: profileOrConfig.name || 'Raspberry Pi 5 (Test Mock)',
             connected: true,
             mode: 'demo',
             host: reqHost || 'raspberrypi.local',
@@ -2103,6 +2160,7 @@ class SshManager {
             connectionVia: via,
             tailscaleIp: profileOrConfig.tailscaleIp || '100.88.14.12',
             magicDns: profileOrConfig.magicDns || 'raspberrypi-5.tailnet.ts.net',
+            defaultRemotePath: profileOrConfig.defaultRemotePath || '/home/pi',
             connectedAt: Date.now(),
             systemInfo: {
               hostname: 'raspberrypi',
@@ -2119,7 +2177,8 @@ class SshManager {
             },
             securityInfo: buildSecurityInfo({
               isKali: false,
-              isTailscale: via === 'tailscale'
+              isTailscale: via === 'tailscale',
+              fingerprint: 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k'
             }),
             demoState,
             sftpAdapter: createDemoSftpAdapter(demoState),
@@ -2133,7 +2192,10 @@ class SshManager {
         if (!session.securityInfo) {
           session.securityInfo = buildSecurityInfo({
             isKali: isKaliDemo,
-            isTailscale: session.connectionVia === 'tailscale'
+            isTailscale: session.connectionVia === 'tailscale',
+            fingerprint: isKaliDemo
+              ? 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK'
+              : 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k'
           });
         }
       }
@@ -2150,14 +2212,19 @@ class SshManager {
         connectionVia: session.connectionVia,
         tailscaleIp: session.tailscaleIp,
         magicDns: session.magicDns,
+        defaultRemotePath: session.defaultRemotePath,
         systemInfo: session.systemInfo,
         securityInfo: session.securityInfo
       };
     }
 
+    if (!reqHost) {
+      throw new Error('Host IP or hostname is required to establish an SSH connection.');
+    }
+
     // Real SSH connection via ssh2.Client (supports LAN SSH and Tailscale Mesh SSH)
     const conn = new SshClient();
-    const host = reqHost || '192.168.1.100';
+    const host = reqHost;
     const port = Number(profileOrConfig.port) || 22;
     const username = profileOrConfig.username || (isKaliTarget ? 'kali' : 'pi');
     const sessionId =
@@ -2166,7 +2233,7 @@ class SshManager {
 
     const connectionVia =
       profileOrConfig.connectionVia ||
-      (isTailscaleHost(host) || profileOrConfig.authType === 'tailscale-ssh' ? 'tailscale' : 'lan');
+      (isTailscaleHost(host) || reqAuthType === 'tailscale-ssh' ? 'tailscale' : 'lan');
     const initialOsType =
       profileOrConfig.osType ||
       (isKaliTarget ? 'kali-linux' : 'raspberry-pi');
@@ -2217,7 +2284,7 @@ class SshManager {
       }
     };
 
-    if (profileOrConfig.authType === 'tailscale-ssh') {
+    if (reqAuthType === 'tailscale-ssh') {
       // Tailscale SSH authenticates over the WireGuard tunnel identity without password,
       // or via keyboard-interactive / agent / optional fallback credentials if configured.
       connectConfig.tryKeyboard = true;
@@ -2233,8 +2300,17 @@ class SshManager {
       } else {
         connectConfig.password = profileOrConfig.password || '';
       }
-    } else if (profileOrConfig.authType === 'key' && profileOrConfig.privateKeyPath) {
-      connectConfig.privateKey = fs.readFileSync(profileOrConfig.privateKeyPath);
+    } else if (reqAuthType === 'key') {
+      if (profileOrConfig.privateKey) {
+        connectConfig.privateKey = profileOrConfig.privateKey;
+      } else if (profileOrConfig.privateKeyPath) {
+        if (!fs.existsSync(profileOrConfig.privateKeyPath)) {
+          throw new Error(`SSH private key file not found: ${profileOrConfig.privateKeyPath}`);
+        }
+        connectConfig.privateKey = fs.readFileSync(profileOrConfig.privateKeyPath);
+      } else {
+        throw new Error('SSH Private Key path is required for key authentication.');
+      }
       if (profileOrConfig.passphrase) {
         connectConfig.passphrase = profileOrConfig.passphrase;
       }
@@ -2276,6 +2352,7 @@ class SshManager {
       name: profileOrConfig.name || `${username}@${host}`,
       connected: true,
       mode: 'ssh',
+      authType: reqAuthType || 'password',
       host,
       port,
       username,
@@ -2283,6 +2360,7 @@ class SshManager {
       connectionVia,
       tailscaleIp: isTailscaleHost(host) && host.startsWith('100.') ? host : (profileOrConfig.tailscaleIp || ''),
       magicDns: host.endsWith('.ts.net') ? host : (profileOrConfig.magicDns || ''),
+      defaultRemotePath: profileOrConfig.defaultRemotePath || defaultHome,
       connectedAt: Date.now(),
       systemInfo: {
         hostname: host,
@@ -2298,20 +2376,31 @@ class SshManager {
       securityInfo: buildSecurityInfo({
         isKali: initialOsType === 'kali-linux',
         isTailscale: connectionVia === 'tailscale',
-        fingerprint: verifiedFingerprint || undefined,
+        fingerprint: verifiedFingerprint,
         hostKeyStatus: verifiedHostStatus,
-        hostKeyVerified: true
+        hostKeyVerified: Boolean(verifiedFingerprint)
       }),
       demoState: null,
       conn,
       sftpAdapter: null,
-      portForwards: new Map()
+      portForwards: new Map(),
+      _sudoPassword: profileOrConfig.password || '',
+      _activeExecs: 0,
+      _execQueue: []
     };
 
-    session.sftpAdapter = createRealSftpAdapter(conn, (cmd) => this.execCommand(sessionId, cmd), defaultHome);
+    session.sftpAdapter = createRealSftpAdapter(
+      conn,
+      (cmd) => this.execCommand(sessionId, cmd),
+      defaultHome,
+      (cmd) => this.execSudoCommand(sessionId, cmd)
+    );
 
     conn.on('close', () => {
       session.connected = false;
+      try {
+        session.sftpAdapter?.close?.();
+      } catch (_) {}
     });
 
     this.sessions.set(sessionId, session);
@@ -2321,23 +2410,41 @@ class SshManager {
       const probe = await this.execCommand(
         sessionId,
         [
-          'hostname',
-          'uname -r',
-          'uname -m',
-          '(cat /proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo "Linux Host")',
-          '(grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || echo "Linux")',
-          '(tailscale ip -4 2>/dev/null || echo "")'
+          'echo "===HOSTNAME==="; hostname 2>/dev/null || true',
+          'echo "===KERNEL==="; uname -r 2>/dev/null || true',
+          'echo "===ARCH==="; uname -m 2>/dev/null || true',
+          'echo "===MODEL==="; (tr -d "\\0" </proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo "Linux Host"); echo ""',
+          'echo "===OS==="; (grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || echo "Linux")',
+          'echo "===TSIP==="; (tailscale ip -4 2>/dev/null || true)',
+          'echo "===HOME==="; echo "$HOME"'
         ].join('; ')
       );
-      const lines = (probe.stdout || '').split(/\r?\n/).map((s) => s.replace(/\0/g, '').trim());
-      if (lines[0]) session.systemInfo.hostname = lines[0];
-      if (lines[1]) session.systemInfo.kernel = lines[1];
-      if (lines[2]) session.systemInfo.arch = lines[2];
-      if (lines[3]) session.systemInfo.model = lines[3];
-      if (lines[4]) session.systemInfo.os = lines[4];
-      if (lines[5] && /^100\./.test(lines[5])) {
-        session.tailscaleIp = lines[5];
-        session.systemInfo.tailscaleIp = lines[5];
+      const sec = {};
+      let curKey = null;
+      for (const rawLine of String(probe.stdout || '').split(/\r?\n/)) {
+        const m = rawLine.trim().match(/^===([A-Z]+)===$/);
+        if (m) {
+          curKey = m[1];
+          sec[curKey] = [];
+        } else if (curKey) {
+          const clean = rawLine.replace(/\0/g, '').trim();
+          if (clean) sec[curKey].push(clean);
+        }
+      }
+      const firstOf = (k) => (sec[k] && sec[k][0]) || '';
+      if (firstOf('HOSTNAME')) session.systemInfo.hostname = firstOf('HOSTNAME');
+      if (firstOf('KERNEL')) session.systemInfo.kernel = firstOf('KERNEL');
+      if (firstOf('ARCH')) session.systemInfo.arch = firstOf('ARCH');
+      if (firstOf('MODEL')) session.systemInfo.model = firstOf('MODEL');
+      if (firstOf('OS')) session.systemInfo.os = firstOf('OS');
+      const tsIp = firstOf('TSIP');
+      if (tsIp && /^100\./.test(tsIp)) {
+        session.tailscaleIp = tsIp;
+        session.systemInfo.tailscaleIp = tsIp;
+      }
+      const detectedHome = firstOf('HOME');
+      if (detectedHome && detectedHome.startsWith('/')) {
+        session.defaultRemotePath = detectedHome;
       }
 
       const osCombined = `${session.systemInfo.os} ${session.systemInfo.model} ${session.systemInfo.hostname}`.toLowerCase();
@@ -2355,6 +2462,7 @@ class SshManager {
       sessionId: session.sessionId,
       connected: true,
       mode: 'ssh',
+      authType: session.authType,
       host: session.host,
       port: session.port,
       username: session.username,
@@ -2363,6 +2471,7 @@ class SshManager {
       connectionVia: session.connectionVia,
       tailscaleIp: session.tailscaleIp,
       magicDns: session.magicDns,
+      defaultRemotePath: session.defaultRemotePath,
       systemInfo: session.systemInfo,
       securityInfo: session.securityInfo
     };
@@ -2379,6 +2488,11 @@ class SshManager {
       } catch (_) {}
     }
     session.portForwards.clear();
+
+    try {
+      session.sftpAdapter?.close?.();
+    } catch (_) {}
+    session._sudoPassword = '';
 
     if (session.conn) {
       try {
@@ -2397,20 +2511,23 @@ class SshManager {
 
   getSession(sessionId) {
     let session = null;
-    if (sessionId && this.sessions.has(sessionId)) {
-      session = this.sessions.get(sessionId);
-    } else if (sessionId === 'demo-kali-ts') {
-      const kaliSession = this._buildKaliDemoSession('demo-kali-ts');
-      this.sessions.set('demo-kali-ts', kaliSession);
-      session = kaliSession;
+    if (sessionId) {
+      if (this.sessions.has(sessionId)) {
+        session = this.sessions.get(sessionId);
+      } else {
+        for (const s of this.sessions.values()) {
+          if (s.profileId === sessionId || s.id === sessionId) {
+            session = s;
+            break;
+          }
+        }
+      }
     } else if (this.activeSessionId && this.sessions.has(this.activeSessionId)) {
       session = this.sessions.get(this.activeSessionId);
     } else {
       const all = Array.from(this.sessions.values());
       if (all.length > 0) {
         session = all[all.length - 1];
-      } else {
-        session = this._ensureDefaultDemoSession();
       }
     }
     if (session && !session.securityInfo) {
@@ -2429,6 +2546,7 @@ class SshManager {
       name: s.name,
       connected: s.connected,
       mode: s.mode,
+      authType: s.authType || (s.mode === 'demo' ? 'demo' : 'password'),
       host: s.host,
       port: s.port,
       username: s.username,
@@ -2436,6 +2554,7 @@ class SshManager {
       connectionVia: s.connectionVia || (s.systemInfo && s.systemInfo.connectionVia) || 'lan',
       tailscaleIp: s.tailscaleIp || (s.systemInfo && s.systemInfo.tailscaleIp) || '',
       magicDns: s.magicDns || (s.systemInfo && s.systemInfo.magicDns) || '',
+      defaultRemotePath: s.defaultRemotePath || (s.username === 'root' ? '/root' : `/home/${s.username || 'pi'}`),
       connectedAt: s.connectedAt,
       systemInfo: s.systemInfo,
       securityInfo:
@@ -2448,12 +2567,129 @@ class SshManager {
   }
 
   getDemoState(sessionId) {
+    if (!isTestMode()) return null;
     const session = this.getSession(sessionId);
-    if (session && session.demoState) {
-      return session.demoState;
+    return (session && session.demoState) || null;
+  }
+
+  _withExecSlot(session, taskFn) {
+    const MAX_CONCURRENT_EXECS = 4;
+    if (!session._execQueue) session._execQueue = [];
+    if (typeof session._activeExecs !== 'number') session._activeExecs = 0;
+
+    return new Promise((resolve, reject) => {
+      const run = () => {
+        session._activeExecs += 1;
+        Promise.resolve()
+          .then(taskFn)
+          .then(
+            (val) => {
+              session._activeExecs = Math.max(0, session._activeExecs - 1);
+              if (session._execQueue.length > 0) {
+                const next = session._execQueue.shift();
+                next();
+              }
+              resolve(val);
+            },
+            (err) => {
+              session._activeExecs = Math.max(0, session._activeExecs - 1);
+              if (session._execQueue.length > 0) {
+                const next = session._execQueue.shift();
+                next();
+              }
+              reject(err);
+            }
+          );
+      };
+
+      if (session._activeExecs < MAX_CONCURRENT_EXECS) {
+        run();
+      } else {
+        session._execQueue.push(run);
+      }
+    });
+  }
+
+  _runRawSshExec(session, command, stdinPayload = null) {
+    if (!session.conn || !session.connected) {
+      return Promise.reject(new Error('SSH connection is closed. Please reconnect.'));
     }
-    const demoSession = this._ensureDefaultDemoSession();
-    return demoSession.demoState;
+    return this._withExecSlot(session, () => {
+      if (!session.conn || !session.connected) {
+        return Promise.reject(new Error('SSH connection is closed. Please reconnect.'));
+      }
+      const start = Date.now();
+      return new Promise((resolve, reject) => {
+        session.conn.exec(command, (err, stream) => {
+          if (err) return reject(err);
+          let stdout = '';
+          let stderr = '';
+          stream.on('data', (data) => {
+            stdout += data.toString('utf8');
+          });
+          stream.stderr.on('data', (data) => {
+            stderr += data.toString('utf8');
+          });
+          stream.on('close', (code) => {
+            const exitCode = typeof code === 'number' ? code : 0;
+            resolve({
+              stdout,
+              stderr,
+              exitCode,
+              code: exitCode,
+              durationMs: Math.max(1, Date.now() - start)
+            });
+          });
+          if (stdinPayload !== null && stdinPayload !== undefined) {
+            try {
+              stream.write(String(stdinPayload));
+              stream.end();
+            } catch (_) {}
+          }
+        });
+      });
+    });
+  }
+
+  async execSudoCommand(sessionId, rawCmd) {
+    const session = this.getSession(sessionId);
+    if (!session) {
+      throw new Error('No active SSH session. Connect to a device first.');
+    }
+    const cleanCmd = String(rawCmd || '').trim().replace(/^sudo\s+/, '');
+    if (!cleanCmd) {
+      throw new Error('Command is required');
+    }
+
+    if (session.mode === 'demo') {
+      if (!isTestMode()) {
+        throw new Error('Demo simulator is disabled.');
+      }
+      return executeDemoCommand(session, `sudo ${cleanCmd}`);
+    }
+
+    // Try passwordless sudo (-n) first
+    const nopassRes = await this._runRawSshExec(session, `sudo -n sh -c ${quotePosix(cleanCmd)}`);
+    if (nopassRes.exitCode === 0) {
+      return nopassRes;
+    }
+
+    const stderrLower = String(nopassRes.stderr || '').toLowerCase();
+    const needsPass =
+      stderrLower.includes('password is required') ||
+      stderrLower.includes('a terminal is required') ||
+      stderrLower.includes('askpass');
+
+    if (needsPass && session._sudoPassword) {
+      // Pass password securely via stdin (never on command line args)
+      return this._runRawSshExec(
+        session,
+        `sudo -S -p '' sh -c ${quotePosix(cleanCmd)}`,
+        `${session._sudoPassword}\n`
+      );
+    }
+
+    return nopassRes;
   }
 
   async execCommand(sessionId, command, options = {}) {
@@ -2462,43 +2698,34 @@ class SshManager {
       sessionId = this.activeSessionId;
     }
     const session = this.getSession(sessionId);
+    if (!session) {
+      throw new Error('No active SSH session. Connect to a device first.');
+    }
     let finalCommand = String(command || '');
+    const wantsSudo = Boolean(options && options.sudo) || /^\s*sudo\s+/.test(finalCommand);
     if (options && options.sudo && !finalCommand.trim().startsWith('sudo ')) {
       finalCommand = `sudo ${finalCommand}`;
     }
 
-    if (session.mode === 'demo' || !session.conn) {
+    if (session.mode === 'demo') {
+      if (!isTestMode()) {
+        throw new Error('Demo simulator is disabled.');
+      }
       return executeDemoCommand(session, finalCommand);
     }
 
-    const start = Date.now();
-    return new Promise((resolve, reject) => {
-      session.conn.exec(finalCommand, (err, stream) => {
-        if (err) return reject(err);
-        let stdout = '';
-        let stderr = '';
-        stream.on('data', (data) => {
-          stdout += data.toString('utf8');
-        });
-        stream.stderr.on('data', (data) => {
-          stderr += data.toString('utf8');
-        });
-        stream.on('close', (code) => {
-          const exitCode = typeof code === 'number' ? code : 0;
-          resolve({
-            stdout,
-            stderr,
-            exitCode,
-            code: exitCode,
-            durationMs: Math.max(1, Date.now() - start)
-          });
-        });
-      });
-    });
+    if (wantsSudo && session._sudoPassword && /^\s*sudo\s+/.test(finalCommand)) {
+      return this.execSudoCommand(sessionId, finalCommand.trim().replace(/^sudo\s+/, ''));
+    }
+
+    return this._runRawSshExec(session, finalCommand);
   }
 
   async createInteractiveShell(sessionId, opts = {}, onDataArg, onCloseArg) {
     const session = this.getSession(sessionId);
+    if (!session) {
+      throw new Error('No active SSH session. Connect to a device first.');
+    }
     const cols = Number(opts.cols) || 100;
     const rows = Number(opts.rows) || 28;
     const onData = typeof onDataArg === 'function' ? onDataArg : opts.onData;
@@ -2515,7 +2742,10 @@ class SshManager {
       emitter.emit('close');
     };
 
-    if (session.mode === 'demo' || !session.conn) {
+    if (session.mode === 'demo') {
+      if (!isTestMode()) {
+        throw new Error('Demo simulator is disabled.');
+      }
       let lineBuffer = '';
       let closed = false;
       const isKali = session.osType === 'kali-linux' || session.username === 'kali';
@@ -2607,6 +2837,10 @@ class SshManager {
       return handle;
     }
 
+    if (!session.conn || !session.connected) {
+      throw new Error('SSH connection is closed. Please reconnect.');
+    }
+
     // Real SSH interactive shell
     return new Promise((resolve, reject) => {
       session.conn.shell({ term: 'xterm-256color', cols, rows }, (err, stream) => {
@@ -2639,20 +2873,38 @@ class SshManager {
 
   async getSftpAdapter(sessionId) {
     const session = this.getSession(sessionId);
+    if (!session) {
+      throw new Error('No active SSH session. Connect to a device first.');
+    }
+    if (session.mode === 'demo' && !isTestMode()) {
+      throw new Error('Demo simulator is disabled.');
+    }
+    if (!session.sftpAdapter) {
+      throw new Error('SFTP adapter is not available for this session.');
+    }
     return session.sftpAdapter;
   }
 
   async createPortForward(sessionId, { id, localPort, remoteHost = '127.0.0.1', remotePort = 80 } = {}) {
     const session = this.getSession(sessionId);
+    if (!session) {
+      throw new Error('No active SSH session. Connect to a device first.');
+    }
     const fwdId = id || `fwd-${crypto.randomBytes(4).toString('hex')}`;
     const targetRemoteHost = remoteHost || '127.0.0.1';
     const targetRemotePort = Number(remotePort) || 80;
     const requestedLocalPort = Number(localPort) || 0;
 
     let server;
-    if (session.mode === 'demo' || !session.conn) {
+    if (session.mode === 'demo') {
+      if (!isTestMode()) {
+        throw new Error('Demo simulator is disabled.');
+      }
       server = await createDemoPreviewServer(requestedLocalPort, targetRemoteHost, targetRemotePort);
     } else {
+      if (!session.conn || !session.connected) {
+        throw new Error('SSH connection is closed. Please reconnect.');
+      }
       server = await new Promise((resolve, reject) => {
         const srv = net.createServer((clientSocket) => {
           session.conn.forwardOut(
@@ -2696,6 +2948,9 @@ class SshManager {
 
   async removePortForward(sessionId, id) {
     const session = this.getSession(sessionId);
+    if (!session) {
+      return { removed: false, id };
+    }
     const fwd = session.portForwards.get(id);
     if (fwd) {
       try {
@@ -2712,6 +2967,7 @@ class SshManager {
 
   listPortForwards(sessionId) {
     const session = this.getSession(sessionId);
+    if (!session || !session.portForwards) return [];
     return Array.from(session.portForwards.values()).map(({ server, ...rest }) => rest);
   }
 }

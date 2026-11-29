@@ -11,8 +11,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("PiPulse Studio — Windows Desktop Control Center for Raspberry Pi")]
 [assembly: AssemblyCompany("PiPulse Studio")]
 [assembly: AssemblyProduct("PiPulse Studio")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace PiPulseStudio
 {

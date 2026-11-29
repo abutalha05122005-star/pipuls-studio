@@ -47,9 +47,12 @@ function inferOsType(hostname = '', magicDns = '', osName = '', isPiHint = false
   return 'linux-vm';
 }
 
+const VIRTUAL_IFACE_REGEX = /vbox|virtualbox|vmware|hyper-v|vethernet|wsl|docker|loopback|tailscale|wg/i;
+
 function getLocalSubnets() {
   const nets = os.networkInterfaces();
-  const results = [];
+  const primary = [];
+  const secondary = [];
   for (const [name, addrs] of Object.entries(nets)) {
     if (!Array.isArray(addrs)) continue;
     for (const addr of addrs) {
@@ -59,17 +62,22 @@ function getLocalSubnets() {
         }
         const parts = addr.address.split('.');
         if (parts.length === 4) {
-          results.push({
+          const item = {
             interface: name,
             ip: addr.address,
             mac: normalizeMac(addr.mac),
             prefix: `${parts[0]}.${parts[1]}.${parts[2]}`
-          });
+          };
+          if (VIRTUAL_IFACE_REGEX.test(name)) {
+            secondary.push(item);
+          } else {
+            primary.push(item);
+          }
         }
       }
     }
   }
-  return results;
+  return [...primary, ...secondary];
 }
 
 function getLocalTailscaleInterfaces() {
@@ -131,14 +139,13 @@ async function discoverTailscalePeers(timeoutMs = 2000) {
   const cliResult = await queryTailscaleCliJson(timeoutMs);
   const installed = Boolean(cliResult.installed || localTsIfaces.length > 0);
   const hostNameFallback = os.hostname() || 'windows-workstation';
-  const cleanHostFallback = hostNameFallback.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
   let localNode = {
-    ip: (localTsIfaces[0] && localTsIfaces[0].ip) || '100.64.10.5',
+    ip: (localTsIfaces[0] && localTsIfaces[0].ip) || '',
     hostname: hostNameFallback,
-    magicDns: `${cleanHostFallback}.tailnet-alpha.ts.net`,
-    online: true,
-    status: installed ? 'Running' : 'Simulator Mesh Ready',
+    magicDns: '',
+    online: localTsIfaces.length > 0,
+    status: installed ? 'Stopped' : 'Not Installed',
     interfaces: localTsIfaces
   };
 
@@ -149,14 +156,15 @@ async function discoverTailscalePeers(timeoutMs = 2000) {
     const selfNode = data.Self || {};
     const selfIps = Array.isArray(selfNode.TailscaleIPs) ? selfNode.TailscaleIPs : [];
     const selfIpv4 = selfIps.find((ip) => isTailscaleCgnatIp(ip) || !ip.includes(':')) || localNode.ip;
-    const selfDns = String(selfNode.DNSName || '').replace(/\.$/, '') || localNode.magicDns;
+    const selfDns = String(selfNode.DNSName || '').replace(/\.$/, '');
+    const backendState = data.BackendState || (localTsIfaces.length > 0 ? 'Running' : 'Stopped');
 
     localNode = {
       ip: selfIpv4,
       hostname: selfNode.HostName || hostNameFallback,
       magicDns: selfDns,
-      online: selfNode.Online !== false,
-      status: data.BackendState || 'Running',
+      online: Boolean(selfNode.Online !== false && backendState === 'Running'),
+      status: backendState,
       interfaces: localTsIfaces
     };
 
@@ -171,7 +179,7 @@ async function discoverTailscalePeers(timeoutMs = 2000) {
       const osName = p.OS || 'linux';
       const osType = inferOsType(hostName, dnsName, osName);
       const directAddr = p.CurAddr || '';
-      const relay = directAddr ? 'direct' : (p.Relay ? `derp:${p.Relay}` : 'direct');
+      const relay = directAddr ? 'direct' : (p.Relay ? `derp:${p.Relay}` : 'offline');
       const hasSshKeys = Array.isArray(p.sshHostKeys) && p.sshHostKeys.length > 0;
 
       peersMap.set(ipv4, {
@@ -179,7 +187,7 @@ async function discoverTailscalePeers(timeoutMs = 2000) {
         ip: ipv4,
         tailscaleIp: ipv4,
         hostname: hostName,
-        magicDns: dnsName || `${hostName}.tailnet.ts.net`,
+        magicDns: dnsName || '',
         os: osName,
         osType,
         online: Boolean(p.Online),
@@ -189,50 +197,9 @@ async function discoverTailscalePeers(timeoutMs = 2000) {
         isSimulator: false,
         rxBytes: Number(p.RxBytes) || 0,
         txBytes: Number(p.TxBytes) || 0,
-        latencyMs: directAddr ? 3.4 : 18.5
+        latencyMs: null
       });
     }
-  }
-
-  // Always include the built-in Kali Linux Tailscale Simulator & Raspberry Pi 5 Mesh Simulator
-  if (!peersMap.has('100.104.28.64')) {
-    peersMap.set('100.104.28.64', {
-      id: 'demo-kali-ts',
-      ip: '100.104.28.64',
-      tailscaleIp: '100.104.28.64',
-      hostname: 'kali-vm.tailnet.ts.net',
-      magicDns: 'kali-vm.tailnet.ts.net',
-      os: 'Kali GNU/Linux Rolling (2026.1)',
-      osType: 'kali-linux',
-      online: true,
-      relay: 'direct',
-      directAddr: '192.168.122.45:41641',
-      sshOpen: true,
-      isSimulator: true,
-      rxBytes: 1845200,
-      txBytes: 942100,
-      latencyMs: 3.8
-    });
-  }
-
-  if (!peersMap.has('100.88.14.12')) {
-    peersMap.set('100.88.14.12', {
-      id: 'demo-pi5',
-      ip: '100.88.14.12',
-      tailscaleIp: '100.88.14.12',
-      hostname: 'raspberrypi-5',
-      magicDns: 'raspberrypi-5.tailnet.ts.net',
-      os: 'Debian GNU/Linux 12 (bookworm)',
-      osType: 'raspberry-pi',
-      online: true,
-      relay: 'direct',
-      directAddr: '192.168.1.150:41641',
-      sshOpen: true,
-      isSimulator: true,
-      rxBytes: 3412800,
-      txBytes: 1524900,
-      latencyMs: 2.4
-    });
   }
 
   return {
@@ -333,9 +300,10 @@ function probeSshPort(ip, port = 22, timeoutMs = 400) {
 
 async function scanLanForPis(timeoutMs = 1500) {
   const subnets = getLocalSubnets();
-  const [arpEntries, mdnsIp, tailscaleDiscovery] = await Promise.all([
+  const [arpEntries, mdnsIp, shortHostIp, tailscaleDiscovery] = await Promise.all([
     readArpTable(Math.min(700, Math.floor(timeoutMs * 0.5))),
-    lookupMdnsHost('raspberrypi.local', 400),
+    lookupMdnsHost('raspberrypi.local', 450),
+    lookupMdnsHost('raspberrypi', 350),
     discoverTailscalePeers(Math.min(2000, timeoutMs + 500))
   ]);
 
@@ -354,35 +322,43 @@ async function scanLanForPis(timeoutMs = 1500) {
     existing.hostname = 'raspberrypi.local';
     candidateMap.set(mdnsIp, existing);
   }
+  if (shortHostIp) {
+    const existing = candidateMap.get(shortHostIp) || { ip: shortHostIp, mac: '', hostname: '' };
+    if (!existing.hostname) existing.hostname = 'raspberrypi';
+    candidateMap.set(shortHostIp, existing);
+  }
 
-  if (subnets.length > 0 && candidateMap.size < 25) {
-    const primaryPrefix = subnets[0].prefix;
-    const commonOctets = [2, 10, 50, 100, 101, 105, 110, 150, 200];
+  const nonVirtualSubnets = subnets.filter((s) => !VIRTUAL_IFACE_REGEX.test(s.interface));
+  const probeSubnets = (nonVirtualSubnets.length > 0 ? nonVirtualSubnets : subnets).slice(0, 2);
+  const commonOctets = [1, 2, 10, 50, 100, 101, 102, 105, 110, 150, 200];
+
+  for (const sub of probeSubnets) {
+    if (candidateMap.size >= 48) break;
     for (const oct of commonOctets) {
-      const candidateIp = `${primaryPrefix}.${oct}`;
-      if (candidateIp !== subnets[0].ip && !candidateMap.has(candidateIp)) {
+      const candidateIp = `${sub.prefix}.${oct}`;
+      if (candidateIp !== sub.ip && !candidateMap.has(candidateIp)) {
         candidateMap.set(candidateIp, { ip: candidateIp, mac: '', hostname: '' });
       }
     }
   }
 
-  const candidates = Array.from(candidateMap.values()).slice(0, 32);
+  const candidates = Array.from(candidateMap.values()).slice(0, 48);
   const probeResults = await Promise.all(
     candidates.map(async (c) => {
-      const probe = await probeSshPort(c.ip, 22, 380);
+      const probe = await probeSshPort(c.ip, 22, 420);
       const piMac = isPiMac(c.mac);
       const isKaliBanner = /kali/i.test(probe.banner);
       const piBanner = /raspbian|debian|ubuntu|openssh/i.test(probe.banner);
-      const isRaspberryPi = Boolean(!isKaliBanner && (piMac || c.hostname === 'raspberrypi.local' || (probe.sshOpen && piBanner)));
+      const isRaspberryPi = Boolean(!isKaliBanner && (piMac || c.hostname === 'raspberrypi.local' || c.hostname === 'raspberrypi' || (probe.sshOpen && piBanner)));
       const isTailscale = isTailscaleCgnatIp(c.ip);
       const osType = isKaliBanner ? 'kali-linux' : (isRaspberryPi ? 'raspberry-pi' : 'linux-vm');
       return {
         ip: c.ip,
         hostname: c.hostname || (piMac ? 'raspberrypi.lan' : c.ip),
-        mac: c.mac || '00-00-00-00-00-00',
+        mac: c.mac || '',
         vendor: piMac ? 'Raspberry Pi Ltd' : (isTailscale ? 'Tailscale Mesh Node' : (probe.sshOpen ? 'SSH Host' : 'LAN Device')),
         sshOpen: probe.sshOpen,
-        banner: probe.banner || (probe.sshOpen ? 'SSH-2.0-OpenSSH' : ''),
+        banner: probe.banner || '',
         osType,
         via: isTailscale ? 'tailscale' : 'lan',
         tailscaleIp: isTailscale ? c.ip : '',
@@ -399,60 +375,18 @@ async function scanLanForPis(timeoutMs = 1500) {
 
   const discoveredLan = probeResults.filter((item) => item.isRaspberryPi || item.sshOpen);
 
-  // Built-in Simulator #1: Raspberry Pi 5 (LAN + Tailscale)
-  const piSimulatorEntry = {
-    ip: 'raspberrypi.local',
-    lanIp: '192.168.1.150',
-    tailscaleIp: '100.88.14.12',
-    magicDns: 'raspberrypi-5.tailnet.ts.net',
-    hostname: 'raspberrypi.local (Simulator Ready)',
-    mac: '2c-cf-67-4a-11-09',
-    vendor: 'Raspberry Pi 5 (Built-in Simulator)',
-    sshOpen: true,
-    banner: 'SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3 (PiPulse Simulator)',
-    osType: 'raspberry-pi',
-    via: 'lan',
-    relay: 'direct',
-    online: true,
-    isRaspberryPi: true,
-    isTailscale: false,
-    isKali: false,
-    isSimulator: true
-  };
-
-  // Built-in Simulator #2: Kali Linux VM over Tailscale Mesh
-  const kaliSimulatorEntry = {
-    ip: '100.104.28.64',
-    tailscaleIp: '100.104.28.64',
-    magicDns: 'kali-vm.tailnet.ts.net',
-    hostname: 'kali-vm.tailnet.ts.net',
-    label: 'kali-vm.tailnet.ts.net (Kali Tailscale Simulator)',
-    mac: '00-50-56-c0-00-08',
-    vendor: 'Tailscale Mesh VM (Kali Rolling)',
-    sshOpen: true,
-    banner: 'SSH-2.0-OpenSSH_9.7p1 Debian-7 (Kali Rolling Tailscale VM)',
-    osType: 'kali-linux',
-    via: 'tailscale',
-    relay: 'direct',
-    online: true,
-    isRaspberryPi: false,
-    isTailscale: true,
-    isKali: true,
-    isSimulator: true
-  };
-
   // Convert any real non-simulator Tailscale peers into scan results
   const realTailscaleEntries = (tailscaleDiscovery.peers || [])
-    .filter((p) => !p.isSimulator)
+    .filter((p) => !p.isSimulator && p.online !== false)
     .map((p) => ({
       ip: p.ip,
       tailscaleIp: p.ip,
       magicDns: p.magicDns || '',
       hostname: p.magicDns || p.hostname || p.ip,
-      mac: '00-00-00-00-00-00',
+      mac: '',
       vendor: p.osType === 'kali-linux' ? 'Tailscale Mesh VM (Kali Linux)' : `Tailscale Mesh (${p.os || 'Linux'})`,
       sshOpen: Boolean(p.sshOpen),
-      banner: 'SSH-2.0-Tailscale-SSH',
+      banner: p.sshOpen ? 'Tailscale Mesh SSH' : '',
       osType: p.osType || 'linux-vm',
       via: 'tailscale',
       relay: p.relay || 'direct',
@@ -463,7 +397,14 @@ async function scanLanForPis(timeoutMs = 1500) {
       isSimulator: false
     }));
 
-  return [piSimulatorEntry, kaliSimulatorEntry, ...realTailscaleEntries, ...discoveredLan];
+  // Deduplicate by IP, preferring discovered LAN SSH or Tailscale metadata
+  const merged = new Map();
+  for (const item of [...realTailscaleEntries, ...discoveredLan]) {
+    if (!merged.has(item.ip)) {
+      merged.set(item.ip, item);
+    }
+  }
+  return Array.from(merged.values());
 }
 
 scanLanForPis.scanLanForPis = scanLanForPis;

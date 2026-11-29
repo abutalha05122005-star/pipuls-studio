@@ -83,7 +83,7 @@ const RASPI_CONFIG_META = [
   { key: 'fan', label: 'Active Cooler PWM Fan Control', category: 'Thermal', description: 'Enable automatic RP1 PWM thermal fan curve management' }
 ];
 
-// Fallback in-memory demo state if sshManager.getDemoState returns null
+// In-memory mock state used strictly when PIPULSE_TEST_MODE === '1'
 const localFallbackState = {
   startedAt: Date.now() - 145230 * 1000,
   lastCommandAt: 0,
@@ -94,14 +94,27 @@ const localFallbackState = {
   raspiConfig: null
 };
 
+function isTestMode() {
+  return process.env.PIPULSE_TEST_MODE === '1';
+}
+
+function noSessionError(msg = 'No active SSH session. Connect to a device first.') {
+  const err = new Error(msg);
+  err.statusCode = 400;
+  err.code = 'NO_SESSION';
+  return err;
+}
+
 function resolveSession(sessionId) {
   if (!sshManager || typeof sshManager.getSession !== 'function') return null;
   return sshManager.getSession(sessionId);
 }
 
 function getEffectiveDemoState(sessionId) {
+  if (!isTestMode()) return null;
   const session = resolveSession(sessionId);
-  const sid = session ? session.sessionId || session.id : sessionId;
+  if (!session || session.mode !== 'demo') return null;
+  const sid = session.sessionId || session.id;
   const ds =
     sshManager && typeof sshManager.getDemoState === 'function'
       ? sshManager.getDemoState(sid)
@@ -129,23 +142,20 @@ function getSessionTargetMeta(sessionId) {
     (session && (session.sessionId === explicitSid || session.profileId === explicitSid || session.id === explicitSid));
   const effSession = sessionMatchesExplicit ? session : null;
   const effSys = sessionMatchesExplicit ? sys : {};
-  const effDs = sessionMatchesExplicit ? ds : localFallbackState;
+  const effDs = sessionMatchesExplicit ? ds : null;
 
+  const isDemoMode = Boolean(isTestMode() && effSession && effSession.mode === 'demo');
   const rawSid = `${explicitSid} ${(effSession && (effSession.sessionId || effSession.profileId || effSession.id)) || ''}`;
   const host = String((effSession && effSession.host) || '');
   const username = String((effSession && effSession.username) || (effDs && effDs.username) || '');
 
   const isKali = Boolean(
-    explicitSid.includes('kali') ||
-      (effSession && effSession.osType === 'kali-linux') ||
+    (effSession && effSession.osType === 'kali-linux') ||
       effSys.osType === 'kali-linux' ||
       (effDs && effDs.osType === 'kali-linux') ||
-      (effDs && effDs.hostname === 'kali-vm') ||
-      effSys.hostname === 'kali-vm' ||
       username === 'kali' ||
-      rawSid.includes('kali') ||
-      host.includes('kali') ||
-      host === '100.104.28.64'
+      /kali/i.test(host) ||
+      (isDemoMode && (explicitSid.includes('kali') || rawSid.includes('kali') || host === '100.104.28.64'))
   );
 
   const osType = isKali
@@ -160,8 +170,7 @@ function getSessionTargetMeta(sessionId) {
     host.endsWith('.ts.net') ||
     (effSession && effSession.connectionVia === 'tailscale') ||
     effSys.connectionVia === 'tailscale' ||
-    (effSession && effSession.authType === 'tailscale-ssh') ||
-    isKali;
+    (effSession && effSession.authType === 'tailscale-ssh');
 
   const connectionVia = isTailscaleHost
     ? 'tailscale'
@@ -172,45 +181,56 @@ function getSessionTargetMeta(sessionId) {
     tsSelf.ip ||
     (effSession && effSession.tailscaleIp) ||
     effSys.tailscaleIp ||
-    (host.startsWith('100.') ? host : isKali ? '100.104.28.64' : '100.88.14.12');
+    (host.startsWith('100.') ? host : isDemoMode ? (isKali ? '100.104.28.64' : '100.88.14.12') : '');
 
   const hostname =
     tsSelf.hostname ||
     effSys.hostname ||
     (effDs && effDs.hostname) ||
-    (isKali ? 'kali-vm' : 'raspberrypi');
+    host ||
+    (isDemoMode ? (isKali ? 'kali-vm' : 'raspberrypi') : '');
 
   const magicDns =
     tsSelf.magicDns ||
     (effSession && effSession.magicDns) ||
     effSys.magicDns ||
-    (isKali ? 'kali-vm.tailnet.ts.net' : 'raspberrypi-5.tailnet.ts.net');
+    (host.endsWith('.ts.net') ? host : isDemoMode ? (isKali ? 'kali-vm.tailnet.ts.net' : 'raspberrypi-5.tailnet.ts.net') : '');
 
-  const relayMode = tsSelf.relayMode || 'direct';
-  const derpRegion = tsSelf.derpRegion || 'NYC (derp1)';
+  const relayMode = tsSelf.relayMode || (tailscaleIp ? 'direct' : 'none');
+  const derpRegion = tsSelf.derpRegion || '';
   const sshEnabled =
-    ds && ds.tailscale && typeof ds.tailscale.sshEnabled === 'boolean'
-      ? ds.tailscale.sshEnabled
+    effDs && effDs.tailscale && typeof effDs.tailscale.sshEnabled === 'boolean'
+      ? effDs.tailscale.sshEnabled
       : typeof tsSelf.sshEnabled === 'boolean'
       ? tsSelf.sshEnabled
-      : true;
+      : false;
 
   return {
     session: effSession || session,
-    ds,
+    ds: effDs,
     isKali,
     osType,
     connectionVia,
     hostname,
     tailscaleIp,
-    ipv6: tsSelf.ipv6 || (isKali ? 'fd7a:115c:a1e0::64' : 'fd7a:115c:a1e0::12'),
+    ipv6: tsSelf.ipv6 || '',
     magicDns,
-    tailnet: tsSelf.tailnet || 'tailnet-alpha.ts.net',
+    tailnet: tsSelf.tailnet || '',
     relayMode,
     derpRegion,
     sshEnabled,
-    version: tsSelf.version || '1.76.1'
+    version: tsSelf.version || ''
   };
+}
+
+// Per-session live telemetry delta caches (for real per-core CPU & interface KB/s on real Pi)
+const prevCpuBySession = new Map();
+const prevNetBySession = new Map();
+
+function clearSessionCaches(sessionId) {
+  if (!sessionId) return;
+  prevCpuBySession.delete(sessionId);
+  prevNetBySession.delete(sessionId);
 }
 
 // ============================================================================
@@ -219,34 +239,39 @@ function getSessionTargetMeta(sessionId) {
 
 async function getTelemetry(sessionId) {
   const meta = getSessionTargetMeta(sessionId);
+  const resolvedSid = (meta.session && (meta.session.sessionId || meta.session.id)) || sessionId;
 
   if (isRealSsh(sessionId)) {
-    try {
-      const cmd = [
-        'echo "===HOSTNAME==="; hostname',
-        'echo "===MODEL==="; (cat /proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || uname -n); echo ""',
-        'echo "===OS==="; (grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || uname -o)',
-        'echo "===KERNEL==="; uname -r',
-        'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null',
-        'echo "===LOADAVG==="; cat /proc/loadavg 2>/dev/null',
-        'echo "===TEMP==="; (vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo "temp=42.0\'C")',
-        'echo "===THROTTLED==="; (vcgencmd get_throttled 2>/dev/null || echo "throttled=0x0")',
-        'echo "===FREQ==="; (vcgencmd measure_clock arm 2>/dev/null || cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo "2400000000")',
-        'echo "===GOV==="; (cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "ondemand")',
-        'echo "===FREE==="; free -m 2>/dev/null',
-        'echo "===DF==="; df -BM -T / /boot/firmware /boot 2>/dev/null',
-        'echo "===NET==="; ip -br addr 2>/dev/null',
-        'echo "===TSIP==="; (tailscale ip -4 2>/dev/null || true)'
-      ].join('; ');
+    const cmd = [
+      'echo "===HOSTNAME==="; hostname 2>/dev/null || true',
+      'echo "===MODEL==="; (tr -d "\\0" </proc/device-tree/model 2>/dev/null || cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || uname -n); echo ""',
+      'echo "===OS==="; (grep PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d \\" || uname -o)',
+      'echo "===KERNEL==="; uname -r',
+      'echo "===UPTIME==="; cat /proc/uptime 2>/dev/null',
+      'echo "===LOADAVG==="; cat /proc/loadavg 2>/dev/null',
+      'echo "===CORES==="; (nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo 2>/dev/null || echo 4)',
+      'echo "===PROCSTAT==="; grep "^cpu" /proc/stat 2>/dev/null || true',
+      'echo "===TEMP==="; (vcgencmd measure_temp 2>/dev/null || cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo "")',
+      'echo "===THROTTLED==="; (vcgencmd get_throttled 2>/dev/null || echo "throttled=0x0")',
+      'echo "===FAN==="; (cat /sys/devices/platform/cooling_fan/hwmon/*/fan1_input 2>/dev/null || cat /sys/class/hwmon/hwmon*/fan1_input 2>/dev/null | head -n 1 || echo "")',
+      'echo "===FREQ==="; (vcgencmd measure_clock arm 2>/dev/null || cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo "0")',
+      'echo "===GOV==="; (cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo "unknown")',
+      'echo "===FREE==="; free -m 2>/dev/null',
+      'echo "===DF==="; (df -BM -T / /boot/firmware /boot 2>/dev/null || df -BM -T / 2>/dev/null)',
+      'echo "===NET==="; ip -br addr 2>/dev/null',
+      'echo "===NETDEV==="; cat /proc/net/dev 2>/dev/null || true',
+      'echo "===WIFI==="; (iw dev wlan0 link 2>/dev/null | grep -i signal | head -n 1 || awk "NR==3{print \\"signal: \\" int(\\$4)}" /proc/net/wireless 2>/dev/null || true)',
+      'echo "===TSIP==="; (tailscale ip -4 2>/dev/null || true)'
+    ].join('; ');
 
-      const res = await sshManager.execCommand(sessionId, cmd);
-      return parseRealTelemetry(res.stdout || '', meta);
-    } catch (_) {
-      // Fall back to simulator telemetry if SSH command fails
-    }
+    const res = await sshManager.execCommand(sessionId, cmd);
+    return parseRealTelemetry(res.stdout || '', meta, resolvedSid);
   }
 
   const ds = meta.ds;
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const now = Date.now();
   const recentCmdBoost = ds && ds.lastCommandAt && now - ds.lastCommandAt < 6000 ? 18 : 0;
   const phase = now / 4000;
@@ -441,7 +466,7 @@ async function getTelemetry(sessionId) {
   };
 }
 
-function parseRealTelemetry(stdout, meta = {}) {
+function parseRealTelemetry(stdout, meta = {}, sessionKey = '') {
   const sections = {};
   let currentKey = null;
   for (const line of String(stdout).split(/\r?\n/)) {
@@ -454,48 +479,115 @@ function parseRealTelemetry(stdout, meta = {}) {
     }
   }
 
-  const getFirst = (k, def) => ((sections[k] && sections[k][0] && sections[k][0].trim()) || def);
-  const hostname = getFirst('HOSTNAME', meta.isKali ? 'kali-vm' : 'raspberrypi');
-  const osName = getFirst('OS', meta.isKali ? 'Kali GNU/Linux Rolling 2026.1 x86_64' : 'Debian GNU/Linux 12 (bookworm) 64-bit');
+  const now = Date.now();
+  const getFirst = (k, def = '') => ((sections[k] && sections[k].find((l) => l.trim()) && sections[k].find((l) => l.trim()).trim()) || def);
+  const hostname = getFirst('HOSTNAME', meta.hostname || 'linux');
+  const osName = getFirst('OS', 'Linux');
   const detectedKali = meta.isKali || /kali/i.test(osName) || /kali/i.test(hostname);
   const osType = detectedKali ? 'kali-linux' : /raspbian|raspberry/i.test(osName) ? 'raspberry-pi' : meta.osType || 'linux-vm';
-  const model = getFirst('MODEL', detectedKali ? 'Kali Linux Rolling VM (Tailscale Mesh)' : 'Raspberry Pi 5 Model B Rev 1.0').replace(/\0/g, '');
-  const kernel = getFirst('KERNEL', detectedKali ? '6.8.11-amd64' : '6.6.31+rpt-rpi-2712');
-  const uptimeSeconds = Math.floor(parseFloat((getFirst('UPTIME', '145230 0').split(/\s+/)[0])) || 145230);
+  const model = getFirst('MODEL', hostname).replace(/\0/g, '');
+  const kernel = getFirst('KERNEL', '');
+  const uptimeSeconds = Math.floor(parseFloat((getFirst('UPTIME', '0 0').split(/\s+/)[0])) || 0);
 
-  const loadParts = getFirst('LOADAVG', '0.42 0.38 0.31').split(/\s+/);
+  const numCores = Math.max(1, Math.min(64, parseInt(getFirst('CORES', '4'), 10) || 4));
+  const loadParts = getFirst('LOADAVG', '0 0 0').split(/\s+/);
   const loadAvg = [
-    parseFloat(loadParts[0]) || 0.42,
-    parseFloat(loadParts[1]) || 0.38,
-    parseFloat(loadParts[2]) || 0.31
+    parseFloat(loadParts[0]) || 0,
+    parseFloat(loadParts[1]) || 0,
+    parseFloat(loadParts[2]) || 0
   ];
 
-  const tempRaw = getFirst('TEMP', "temp=42.0'C");
-  let tempC = 42.0;
+  // Parse true overall & per-core CPU from /proc/stat delta
+  const currCpuSnap = {};
+  for (const rawLine of sections.PROCSTAT || []) {
+    const parts = rawLine.trim().split(/\s+/);
+    if (!parts[0] || !/^cpu\d*$/.test(parts[0])) continue;
+    const vals = parts.slice(1).map((n) => parseInt(n, 10) || 0);
+    const idle = (vals[3] || 0) + (vals[4] || 0);
+    const total = vals.reduce((acc, v) => acc + v, 0);
+    currCpuSnap[parts[0]] = { idle, total };
+  }
+
+  const prevCpuSnap = sessionKey ? prevCpuBySession.get(sessionKey) : null;
+  if (sessionKey && Object.keys(currCpuSnap).length > 0) {
+    prevCpuBySession.set(sessionKey, currCpuSnap);
+  }
+
+  const calcCpuPct = (key) => {
+    const cur = currCpuSnap[key];
+    const prev = prevCpuSnap && prevCpuSnap[key];
+    if (!cur || !prev) return null;
+    const dTotal = cur.total - prev.total;
+    const dIdle = cur.idle - prev.idle;
+    if (dTotal <= 0) return 0;
+    return Math.max(0, Math.min(100, Number((((dTotal - dIdle) / dTotal) * 100).toFixed(1))));
+  };
+
+  let cpuUsage = calcCpuPct('cpu');
+  if (cpuUsage === null) {
+    cpuUsage = Math.min(100, Number(((loadAvg[0] / numCores) * 100).toFixed(1)));
+  }
+
+  const coresArray = [];
+  const coreKeys = Object.keys(currCpuSnap)
+    .filter((k) => /^cpu\d+$/.test(k))
+    .sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)))
+    .slice(0, 8);
+  if (coreKeys.length > 0) {
+    for (const ck of coreKeys) {
+      const pct = calcCpuPct(ck);
+      coresArray.push(pct !== null ? Math.round(pct) : Math.round(cpuUsage));
+    }
+  } else {
+    for (let i = 0; i < Math.min(8, numCores); i++) {
+      coresArray.push(Math.round(cpuUsage));
+    }
+  }
+
+  const freqRaw = getFirst('FREQ', '0');
+  let freqMhz = 0;
+  const freqMatch = freqRaw.match(/(\d+)\s*$/);
+  if (freqMatch) {
+    const rawVal = parseInt(freqMatch[1], 10);
+    if (rawVal > 10000000) {
+      freqMhz = Math.round(rawVal / 1000000);
+    } else if (rawVal > 1000) {
+      freqMhz = Math.round(rawVal / 1000);
+    } else {
+      freqMhz = rawVal;
+    }
+  }
+
+  const tempRaw = getFirst('TEMP', '');
+  let tempC = 0;
   const tempMatch = tempRaw.match(/([\d.]+)/);
   if (tempMatch) {
     const val = parseFloat(tempMatch[1]);
     tempC = val > 200 ? Number((val / 1000).toFixed(1)) : Number(val.toFixed(1));
   }
 
+  const fanRaw = getFirst('FAN', '');
+  const fanMatch = fanRaw.match(/(\d+)/);
+  const fanRpm = fanMatch ? parseInt(fanMatch[1], 10) : null;
+
   const throttledRaw = getFirst('THROTTLED', 'throttled=0x0');
   const thMatch = throttledRaw.match(/0x[0-9a-fA-F]+/);
   const throttledHex = thMatch ? thMatch[0] : '0x0';
   const thFlags = parseInt(throttledHex, 16) || 0;
 
-  let totalMb = 8192;
-  let usedMb = 1840;
-  let freeMb = 4210;
-  let cachedMb = 2142;
-  let swapTotalMb = 2048;
-  let swapUsedMb = 12;
+  let totalMb = 0;
+  let usedMb = 0;
+  let freeMb = 0;
+  let cachedMb = 0;
+  let swapTotalMb = 0;
+  let swapUsedMb = 0;
   for (const line of sections.FREE || []) {
     if (line.startsWith('Mem:')) {
       const p = line.split(/\s+/);
-      totalMb = parseInt(p[1], 10) || totalMb;
-      usedMb = parseInt(p[2], 10) || usedMb;
-      freeMb = parseInt(p[3], 10) || freeMb;
-      cachedMb = parseInt(p[5], 10) || cachedMb;
+      totalMb = parseInt(p[1], 10) || 0;
+      usedMb = parseInt(p[2], 10) || 0;
+      freeMb = parseInt(p[3], 10) || 0;
+      cachedMb = parseInt(p[5], 10) || 0;
     } else if (line.startsWith('Swap:')) {
       const p = line.split(/\s+/);
       swapTotalMb = parseInt(p[1], 10) || 0;
@@ -503,8 +595,57 @@ function parseRealTelemetry(stdout, meta = {}) {
     }
   }
 
+  const disksMap = new Map();
+  for (const line of sections.DF || []) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('Filesystem')) continue;
+    const p = trimmed.split(/\s+/);
+    if (p.length < 7) continue;
+    const device = p[0];
+    const fstype = p[1];
+    const totalM = parseFloat(p[2]) || 0;
+    const usedM = parseFloat(p[3]) || 0;
+    const pctNum = parseFloat(String(p[5] || '0').replace('%', '')) || 0;
+    const mount = p.slice(6).join(' ');
+    if (mount && !disksMap.has(mount)) {
+      disksMap.set(mount, {
+        mount,
+        device,
+        totalGb: Number((totalM / 1024).toFixed(2)),
+        usedGb: Number((usedM / 1024).toFixed(2)),
+        usagePercent: pctNum || (totalM > 0 ? Number(((usedM / totalM) * 100).toFixed(1)) : 0),
+        fstype
+      });
+    }
+  }
+
+  // Parse live interface RX/TX bytes from /proc/net/dev
+  const currNetBytes = {};
+  for (const rawLine of sections.NETDEV || []) {
+    const idx = rawLine.indexOf(':');
+    if (idx <= 0) continue;
+    const ifName = rawLine.slice(0, idx).trim();
+    const nums = rawLine.slice(idx + 1).trim().split(/\s+/);
+    if (nums.length >= 9) {
+      currNetBytes[ifName] = {
+        rx: parseFloat(nums[0]) || 0,
+        tx: parseFloat(nums[8]) || 0
+      };
+    }
+  }
+  const prevNet = sessionKey ? prevNetBySession.get(sessionKey) : null;
+  if (sessionKey && Object.keys(currNetBytes).length > 0) {
+    prevNetBySession.set(sessionKey, { ts: now, bytes: currNetBytes });
+  }
+  const dtSec = prevNet && now > prevNet.ts ? (now - prevNet.ts) / 1000 : 0;
+
+  // Wi-Fi signal dBm if available
+  const wifiRaw = getFirst('WIFI', '');
+  const wifiMatch = wifiRaw.match(/(-\d+)/);
+  const wifiSignalDbm = wifiMatch ? parseInt(wifiMatch[1], 10) : null;
+
   const tsIpRaw = getFirst('TSIP', '');
-  const tsIp = (tsIpRaw && tsIpRaw.match(/^100\.\d+\.\d+\.\d+$/) ? tsIpRaw : '') || meta.tailscaleIp || (detectedKali ? '100.104.28.64' : '100.88.14.12');
+  const tsIp = (tsIpRaw && /^100\.\d+\.\d+\.\d+$/.test(tsIpRaw) ? tsIpRaw : '') || (meta.tailscaleIp && /^100\./.test(meta.tailscaleIp) ? meta.tailscaleIp : '');
 
   const parsedIfaces = [];
   for (const line of sections.NET || []) {
@@ -515,56 +656,49 @@ function parseRealTelemetry(stdout, meta = {}) {
     if (!name || name === 'lo') continue;
     const ipv4Token = parts.slice(2).find((tok) => /^\d+\.\d+\.\d+\.\d+/.test(tok));
     if (ipv4Token) {
-      parsedIfaces.push({
+      let rxKbps = 0;
+      let txKbps = 0;
+      const curB = currNetBytes[name];
+      const prevB = prevNet && prevNet.bytes && prevNet.bytes[name];
+      if (curB && prevB && dtSec > 0.1) {
+        rxKbps = Number((Math.max(0, curB.rx - prevB.rx) / 1024 / dtSec).toFixed(1));
+        txKbps = Number((Math.max(0, curB.tx - prevB.tx) / 1024 / dtSec).toFixed(1));
+      }
+      const entry = {
         name,
         ip: ipv4Token.split('/')[0],
-        rxKbps: 64.2,
-        txKbps: 21.8
-      });
+        rxKbps,
+        txKbps
+      };
+      if (name.startsWith('wlan') && wifiSignalDbm !== null) {
+        entry.signalDbm = wifiSignalDbm;
+      }
+      parsedIfaces.push(entry);
     }
   }
 
-  const defaultInterfaces = detectedKali
-    ? [
-        { name: 'tailscale0', ip: tsIp, mac: 'ts-wireguard-mesh', rxKbps: 186.4, txKbps: 64.2 },
-        { name: 'eth0', ip: '192.168.122.45', mac: '52:54:00:8a:22:64', rxKbps: 118.2, txKbps: 29.5 },
-        { name: 'tun0', ip: '10.10.14.8', mac: 'tun-netsec-lab', rxKbps: 42.0, txKbps: 19.5 }
-      ]
-    : [
-        { name: 'eth0', ip: '192.168.1.100', mac: '2c:cf:67:4a:11:09', rxKbps: 142.4, txKbps: 38.1 },
-        { name: 'wlan0', ip: '192.168.1.105', signalDbm: -52, rxKbps: 24.0, txKbps: 8.5 },
-        { name: 'tailscale0', ip: tsIp, mac: 'ts-wireguard-mesh', rxKbps: 54.2, txKbps: 18.4 }
-      ];
-
-  const cpuUsage = Math.min(100, Number((loadAvg[0] * 25).toFixed(1)));
-
   return {
-    timestamp: Date.now(),
+    timestamp: now,
     hostname,
     model,
     os: osName,
     kernel,
     osType,
-    connectionVia: meta.connectionVia || (detectedKali ? 'tailscale' : 'lan'),
+    connectionVia: meta.connectionVia || (tsIp && meta.session?.host === tsIp ? 'tailscale' : 'lan'),
     tailscale: {
       enabled: Boolean(tsIp),
       ip: tsIp,
-      magicDns: meta.magicDns || `${hostname}.tailnet.ts.net`,
-      relayMode: meta.relayMode || 'direct',
-      derpRegion: meta.derpRegion || 'NYC (derp1)',
-      sshEnabled: meta.sshEnabled !== undefined ? meta.sshEnabled : true
+      magicDns: tsIp ? meta.magicDns || '' : '',
+      relayMode: tsIp ? meta.relayMode || 'direct' : 'none',
+      derpRegion: meta.derpRegion || '',
+      sshEnabled: Boolean(tsIp && meta.sshEnabled)
     },
     uptimeSeconds,
     cpu: {
       usagePercent: cpuUsage,
-      cores: [
-        Math.min(100, Math.round(cpuUsage + 3)),
-        Math.max(1, Math.round(cpuUsage - 4)),
-        Math.min(100, Math.round(cpuUsage + 5)),
-        Math.max(1, Math.round(cpuUsage - 2))
-      ],
-      freqMhz: 2400,
-      governor: getFirst('GOV', 'ondemand'),
+      cores: coresArray,
+      freqMhz,
+      governor: getFirst('GOV', 'unknown'),
       loadAvg
     },
     thermal: {
@@ -574,7 +708,7 @@ function parseRealTelemetry(stdout, meta = {}) {
       freqCapped: Boolean(thFlags & 0x2),
       throttledNow: Boolean(thFlags & 0x4),
       softTempLimit: Boolean(thFlags & 0x8),
-      fanRpm: tempC > 55 ? 2400 : 1850
+      fanRpm
     },
     memory: {
       totalMb,
@@ -583,14 +717,11 @@ function parseRealTelemetry(stdout, meta = {}) {
       cachedMb,
       swapTotalMb,
       swapUsedMb,
-      usagePercent: Number(((usedMb / Math.max(1, totalMb)) * 100).toFixed(1))
+      usagePercent: totalMb > 0 ? Number(((usedMb / totalMb) * 100).toFixed(1)) : 0
     },
-    disks: [
-      { mount: '/', device: detectedKali ? '/dev/sda1' : '/dev/mmcblk0p2', totalGb: 58.4, usedGb: 14.2, usagePercent: 24.3, fstype: 'ext4' },
-      { mount: '/boot/firmware', device: '/dev/mmcblk0p1', totalGb: 0.5, usedGb: 0.08, usagePercent: 16.0, fstype: 'vfat' }
-    ],
+    disks: Array.from(disksMap.values()),
     network: {
-      interfaces: parsedIfaces.length > 0 ? parsedIfaces : defaultInterfaces
+      interfaces: parsedIfaces
     }
   };
 }
@@ -629,8 +760,88 @@ function getPinStateFromDemo(ds, bcm) {
   return defaultState;
 }
 
+function parseRealGpioOutput(stdout = '') {
+  const map = new Map();
+  for (const rawLine of String(stdout).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // pinctrl format: "17: op -- pn | hi // GPIO17 = output" or "2: a0    pu | hi // GPIO2"
+    const pm = line.match(/^(\d+):\s*(\S+)\s+(?:--\s+)?(pu|pd|pn|no|--)?\s*\|\s*(hi|lo|--)/i);
+    if (pm) {
+      const bcm = Number(pm[1]);
+      const rawMode = pm[2].toLowerCase();
+      const rawPull = (pm[3] || 'pn').toLowerCase();
+      const rawLvl = pm[4].toLowerCase();
+      const mode = rawMode === 'op' ? 'OUT' : rawMode.startsWith('a') ? 'ALT0' : 'IN';
+      const pull = rawPull === 'pu' ? 'UP' : rawPull === 'pd' ? 'DOWN' : 'NONE';
+      const value = rawLvl === 'hi' ? 1 : 0;
+      map.set(bcm, { bcm, mode, value, pull });
+      continue;
+    }
+
+    // raspi-gpio format: "GPIO 17: level=1 fsel=1 func=OUTPUT pull=NONE"
+    const rm = line.match(/^GPIO\s+(\d+):\s*(.*)$/i);
+    if (rm) {
+      const bcm = Number(rm[1]);
+      const rest = rm[2];
+      const levelM = rest.match(/level=([01])/i);
+      const funcM = rest.match(/func=(\S+)/i);
+      const pullM = rest.match(/pull=(\S+)/i);
+      const fn = (funcM ? funcM[1] : '').toUpperCase();
+      const mode = fn === 'OUTPUT' ? 'OUT' : fn === 'INPUT' || fn === 'NONE' ? 'IN' : 'ALT0';
+      const pullRaw = (pullM ? pullM[1] : 'NONE').toUpperCase();
+      const pull = pullRaw === 'UP' || pullRaw === 'DOWN' ? pullRaw : 'NONE';
+      const value = levelM ? Number(levelM[1]) : 0;
+      map.set(bcm, { bcm, mode, value, pull });
+    }
+  }
+  return map;
+}
+
+function buildHeaderFromPinMap(pinMap) {
+  return BASE_40_PIN_HEADER.map((basePin) => {
+    if (basePin.type !== 'gpio' && basePin.type !== 'eeprom') {
+      return {
+        pin: basePin.pin,
+        name: basePin.name,
+        type: basePin.type,
+        bcm: null,
+        mode: null,
+        value: basePin.type === 'power3v3' || basePin.type === 'power5v' ? 1 : 0,
+        pull: 'NONE',
+        fnLabel: basePin.fnLabel
+      };
+    }
+
+    const st = pinMap.get(basePin.bcm) || { mode: 'IN', value: 0, pull: 'NONE' };
+    return {
+      pin: basePin.pin,
+      name: basePin.name,
+      type: basePin.type,
+      bcm: basePin.bcm,
+      mode: st.mode || 'IN',
+      value: Number(st.value ?? 0) ? 1 : 0,
+      pull: st.pull || 'NONE',
+      fnLabel: basePin.fnLabel
+    };
+  });
+}
+
 async function getGpioHeader(sessionId) {
+  if (isRealSsh(sessionId)) {
+    const res = await sshManager.execCommand(
+      sessionId,
+      'pinctrl get 0-27 2>/dev/null || raspi-gpio get 0-27 2>/dev/null || true'
+    );
+    const pinMap = parseRealGpioOutput(res.stdout || '');
+    return buildHeaderFromPinMap(pinMap);
+  }
+
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
 
   return BASE_40_PIN_HEADER.map((basePin) => {
     if (basePin.type !== 'gpio' && basePin.type !== 'eeprom') {
@@ -667,16 +878,16 @@ async function setGpioPin(sessionId, { bcm, mode, value, pull } = {}) {
     throw new Error(`Invalid BCM pin number: ${bcm}`);
   }
 
-  const ds = getEffectiveDemoState(sessionId);
-  const current = getPinStateFromDemo(ds, bcmNum);
-
+  let nextMode = null;
   if (mode !== undefined && mode !== null) {
     const cleanMode = String(mode).toUpperCase().trim();
     if (!['IN', 'OUT', 'ALT0'].includes(cleanMode)) {
       throw new Error(`Invalid or unsafe GPIO mode: ${mode}`);
     }
-    current.mode = cleanMode;
+    nextMode = cleanMode;
   }
+
+  let nextValue = null;
   if (value !== undefined && value !== null) {
     if (
       typeof value !== 'boolean' &&
@@ -684,25 +895,55 @@ async function setGpioPin(sessionId, { bcm, mode, value, pull } = {}) {
     ) {
       throw new Error(`Invalid or unsafe GPIO value: ${value}`);
     }
-    current.value = Number(value) ? 1 : 0;
+    nextValue = Number(value) ? 1 : 0;
   }
+
+  let nextPull = null;
   if (pull !== undefined && pull !== null) {
     const cleanPull = String(pull).toUpperCase().trim();
     if (!['NONE', 'UP', 'DOWN'].includes(cleanPull)) {
       throw new Error(`Invalid or unsafe GPIO pull: ${pull}`);
     }
-    current.pull = cleanPull;
+    nextPull = cleanPull;
   }
 
   if (isRealSsh(sessionId)) {
-    const dirArg = current.mode === 'OUT' ? 'op' : 'ip';
-    const pullArg = current.pull === 'UP' ? 'pu' : current.pull === 'DOWN' ? 'pd' : 'pn';
-    const lvlArg = current.mode === 'OUT' ? (current.value ? 'dh' : 'dl') : '';
-    const cmd = `pinctrl set ${bcmNum} ${dirArg} ${pullArg} ${lvlArg} 2>/dev/null || raspi-gpio set ${bcmNum} ${dirArg} ${pullArg} ${lvlArg} 2>/dev/null || true`;
-    try {
-      await sshManager.execCommand(sessionId, cmd);
-    } catch (_) {}
+    const currentHeader = await getGpioHeader(sessionId);
+    const existingPin = currentHeader.find((p) => p.bcm === bcmNum) || { mode: 'IN', value: 0, pull: 'NONE' };
+    const finalMode = nextMode ?? existingPin.mode ?? 'IN';
+    const finalValue = nextValue ?? existingPin.value ?? 0;
+    const finalPull = nextPull ?? existingPin.pull ?? 'NONE';
+
+    const dirArg = finalMode === 'OUT' ? 'op' : 'ip';
+    const pullArg = finalPull === 'UP' ? 'pu' : finalPull === 'DOWN' ? 'pd' : 'pn';
+    const lvlArg = finalMode === 'OUT' ? (finalValue ? 'dh' : 'dl') : '';
+    const argsStr = `${bcmNum} ${dirArg} ${pullArg}${lvlArg ? ' ' + lvlArg : ''}`;
+    let res = await sshManager.execCommand(
+      sessionId,
+      `pinctrl set ${argsStr} 2>&1 || raspi-gpio set ${argsStr} 2>&1`
+    );
+    if (res && res.exitCode && res.exitCode !== 0 && typeof sshManager.execSudoCommand === 'function') {
+      res = await sshManager.execSudoCommand(
+        sessionId,
+        `pinctrl set ${argsStr} 2>&1 || raspi-gpio set ${argsStr} 2>&1`
+      );
+    }
+    if (res && res.exitCode && res.exitCode !== 0) {
+      throw new Error((res.stderr || res.stdout || `Failed to update GPIO BCM ${bcmNum}`).trim());
+    }
+    const fullHeader = await getGpioHeader(sessionId);
+    const updatedPin = fullHeader.find((p) => p.bcm === bcmNum);
+    return { pin: updatedPin, header: fullHeader };
   }
+
+  const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
+  const current = getPinStateFromDemo(ds, bcmNum);
+  if (nextMode !== null) current.mode = nextMode;
+  if (nextValue !== null) current.value = nextValue;
+  if (nextPull !== null) current.pull = nextPull;
 
   const fullHeader = await getGpioHeader(sessionId);
   const updatedPin = fullHeader.find((p) => p.bcm === bcmNum);
@@ -759,31 +1000,37 @@ function normalizeProcessItem(p) {
 
 async function getProcesses(sessionId) {
   if (isRealSsh(sessionId)) {
-    try {
-      const res = await sshManager.execCommand(sessionId, 'ps -eo pid,user,pcpu,pmem,rss,stat,time,comm,args --sort=-pcpu | head -n 40');
-      const lines = String(res.stdout || '').trim().split(/\r?\n/).slice(1);
-      const parsed = lines
-        .map((line) => {
-          const m = line.trim().match(/^(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$/);
-          if (!m) return null;
-          return normalizeProcessItem({
-            pid: Number(m[1]),
-            user: m[2],
-            cpu: parseFloat(m[3]) || 0,
-            mem: parseFloat(m[4]) || 0,
-            rssMb: Math.round((parseInt(m[5], 10) || 0) / 1024),
-            state: m[6],
-            time: m[7],
-            name: m[8],
-            command: m[9]
-          });
-        })
-        .filter(Boolean);
-      if (parsed.length > 0) return parsed;
-    } catch (_) {}
+    const res = await sshManager.execCommand(
+      sessionId,
+      'ps -eo pid=,user:24=,pcpu=,pmem=,rss=,stat=,time=,args= --sort=-pcpu 2>/dev/null | head -n 60'
+    );
+    const lines = String(res.stdout || '').trim().split(/\r?\n/);
+    return lines
+      .map((line) => {
+        const m = line.trim().match(/^(\d+)\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/);
+        if (!m) return null;
+        const fullArgs = m[8] || '';
+        const binToken = fullArgs.split(/\s+/)[0] || 'process';
+        const procName = binToken.replace(/^\[|\]$/g, '').split('/').pop() || binToken;
+        return normalizeProcessItem({
+          pid: Number(m[1]),
+          user: m[2],
+          cpu: parseFloat(m[3]) || 0,
+          mem: parseFloat(m[4]) || 0,
+          rssMb: Math.round((parseInt(m[5], 10) || 0) / 1024),
+          state: m[6],
+          time: m[7],
+          name: procName,
+          command: fullArgs
+        });
+      })
+      .filter(Boolean);
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const list = ensureDemoProcesses(ds);
   return list.map(normalizeProcessItem);
 }
@@ -800,14 +1047,26 @@ async function killProcess(sessionId, pid, signal = 'TERM') {
   }
 
   if (isRealSsh(sessionId)) {
-    await sshManager.execCommand(
+    let res = await sshManager.execCommand(
       sessionId,
-      `sudo kill -s ${escapeShellArg(cleanSig)} ${numPid} 2>/dev/null || kill -s ${escapeShellArg(cleanSig)} ${numPid}`
+      `kill -s ${escapeShellArg(cleanSig)} ${numPid} 2>&1`
     );
+    if (res && res.exitCode && res.exitCode !== 0 && typeof sshManager.execSudoCommand === 'function') {
+      res = await sshManager.execSudoCommand(
+        sessionId,
+        `kill -s ${escapeShellArg(cleanSig)} ${numPid} 2>&1`
+      );
+    }
+    if (res && res.exitCode && res.exitCode !== 0) {
+      throw new Error((res.stderr || res.stdout || `Failed to signal PID ${numPid}`).trim());
+    }
     return { killed: numPid, signal: cleanSig };
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const list = ensureDemoProcesses(ds);
   const idx = list.findIndex((p) => Number(p.pid) === numPid);
   if (idx !== -1) {
@@ -970,7 +1229,61 @@ function findServiceEntry(list, serviceName) {
 }
 
 async function getServices(sessionId) {
+  if (isRealSsh(sessionId)) {
+    const cmd = [
+      'echo "===UNITS==="; systemctl list-units --type=service --all --no-pager --no-legend --plain 2>/dev/null | head -n 100',
+      'echo "===FILES==="; systemctl list-unit-files --type=service --no-pager --no-legend --plain 2>/dev/null | head -n 180'
+    ].join('; ');
+    const res = await sshManager.execCommand(sessionId, cmd);
+    const out = String(res.stdout || '');
+    const enabledMap = new Map();
+    let mode = '';
+    const units = [];
+    for (const rawLine of out.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line === '===UNITS===') { mode = 'units'; continue; }
+      if (line === '===FILES===') { mode = 'files'; continue; }
+      if (mode === 'files') {
+        const fm = line.match(/^(\S+\.service)\s+(\S+)/);
+        if (fm) {
+          enabledMap.set(fm[1], fm[2].toLowerCase() === 'enabled');
+        }
+      } else if (mode === 'units') {
+        const um = line.match(/^(\S+\.service)\s+(\S+)\s+(\S+)\s+(\S+)\s*(.*)$/);
+        if (um && um[2] !== 'not-found') {
+          const name = um[1];
+          const status = um[3];
+          const subState = um[4];
+          const description = um[5] || name;
+          units.push({
+            name,
+            unit: name,
+            displayName: name.replace(/\.service$/, ''),
+            description,
+            status,
+            subState,
+            active: status === 'active',
+            enabled: enabledMap.has(name) ? enabledMap.get(name) : status === 'active',
+            pid: null,
+            memoryMb: 0,
+            memory: '-'
+          });
+        }
+      }
+    }
+    const orderRank = (u) => (u.status === 'failed' ? 0 : u.status === 'active' ? 1 : 2);
+    units.sort((a, b) => orderRank(a) - orderRank(b) || a.name.localeCompare(b.name));
+    return units.map((u) => ({
+      ...u,
+      enabled: enabledMap.has(u.name) ? enabledMap.get(u.name) : u.enabled
+    }));
+  }
+
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const list = ensureDemoServices(ds);
   return list.map(normalizeServiceItem);
 }
@@ -987,10 +1300,34 @@ async function controlService(sessionId, serviceName, action) {
 
   if (isRealSsh(sessionId)) {
     const unit = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
-    await sshManager.execCommand(sessionId, `sudo systemctl ${escapeShellArg(cleanAction)} ${escapeShellArg(unit)}`);
+    const runner =
+      typeof sshManager.execSudoCommand === 'function'
+        ? (c) => sshManager.execSudoCommand(sessionId, c)
+        : (c) => sshManager.execCommand(sessionId, `sudo ${c}`);
+    const res = await runner(`systemctl ${escapeShellArg(cleanAction)} ${escapeShellArg(unit)} 2>&1`);
+    if (res && res.exitCode && res.exitCode !== 0 && cleanAction !== 'status') {
+      throw new Error((res.stdout || res.stderr || `systemctl ${cleanAction} ${unit} failed`).trim());
+    }
+    const services = await getServices(sessionId);
+    const matched = findServiceEntry(services, unit) || {
+      name: unit,
+      unit,
+      displayName: unit.replace(/\.service$/, ''),
+      status: cleanAction === 'stop' ? 'inactive' : 'active',
+      subState: cleanAction === 'stop' ? 'dead' : 'running',
+      active: cleanAction !== 'stop',
+      enabled: cleanAction === 'enable' ? true : cleanAction === 'disable' ? false : true,
+      pid: null,
+      memoryMb: 0,
+      memory: '-'
+    };
+    return { service: matched, services };
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const list = ensureDemoServices(ds);
   let svc = findServiceEntry(list, cleanService);
   if (!svc) {
@@ -1053,21 +1390,24 @@ async function getServiceLogs(sessionId, serviceName) {
   }
 
   if (isRealSsh(sessionId)) {
-    try {
-      const unit = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
-      const res = await sshManager.execCommand(sessionId, `journalctl -u ${escapeShellArg(unit)} -n 50 --no-pager`);
-      const text = (res.stdout || '').trim();
-      if (text) {
-        return {
-          service: cleanService,
-          logs: text,
-          lines: text.split(/\r?\n/)
-        };
-      }
-    } catch (_) {}
+    const unit = cleanService.endsWith('.service') ? cleanService : `${cleanService}.service`;
+    const res = await sshManager.execCommand(
+      sessionId,
+      `journalctl -u ${escapeShellArg(unit)} -n 60 --no-pager 2>&1 || true`
+    );
+    const text = (res.stdout || '').trim();
+    const lines = text ? text.split(/\r?\n/) : [`No journal entries found for ${unit}`];
+    return {
+      service: unit,
+      logs: lines.join('\n'),
+      lines
+    };
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const list = ensureDemoServices(ds);
   const svc = findServiceEntry(list, cleanService);
   const lines = svc
@@ -1135,18 +1475,19 @@ function parseCronJobs(lines) {
 
 async function getCrontab(sessionId) {
   if (isRealSsh(sessionId)) {
-    try {
-      const res = await sshManager.execCommand(sessionId, 'crontab -l 2>/dev/null || true');
-      const lines = String(res.stdout || '').split(/\r?\n/).filter((l) => l.trim().length > 0);
-      return {
-        lines,
-        raw: lines.join('\n'),
-        jobs: parseCronJobs(lines)
-      };
-    } catch (_) {}
+    const res = await sshManager.execCommand(sessionId, 'crontab -l 2>/dev/null || true');
+    const lines = String(res.stdout || '').split(/\r?\n/).filter((l) => l.trim().length > 0);
+    return {
+      lines,
+      raw: lines.join('\n'),
+      jobs: parseCronJobs(lines)
+    };
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const lines = ensureDemoCrontab(ds);
   return {
     lines: [...lines],
@@ -1166,12 +1507,23 @@ async function saveCrontab(sessionId, linesArray) {
   }
 
   if (isRealSsh(sessionId)) {
-    const payload = cleanLines.join('\n') + '\n';
+    const payload = cleanLines.length > 0 ? cleanLines.join('\n') + '\n' : '';
     const b64 = Buffer.from(payload, 'utf8').toString('base64');
-    await sshManager.execCommand(sessionId, `echo "${b64}" | base64 -d | crontab -`);
+    const res = await sshManager.execCommand(sessionId, `echo "${b64}" | base64 -d | crontab - 2>&1`);
+    if (res && res.exitCode && res.exitCode !== 0) {
+      throw new Error((res.stdout || res.stderr || 'Failed to save crontab').trim());
+    }
+    return {
+      lines: [...cleanLines],
+      raw: cleanLines.join('\n'),
+      jobs: parseCronJobs(cleanLines)
+    };
   }
 
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   if (Array.isArray(ds.cron)) {
     ds.cron.length = 0;
     ds.cron.push(...cleanLines);
@@ -1217,7 +1569,49 @@ function ensureDemoRaspiConfig(ds) {
 }
 
 async function getRaspiConfig(sessionId) {
+  if (isRealSsh(sessionId)) {
+    const cmd = [
+      'for fn in get_ssh get_i2c get_spi get_serial_hw get_onewire get_camera get_vnc get_fan; do',
+      '  val=$(raspi-config nonint $fn 2>/dev/null || echo "")',
+      '  echo "$fn=$val"',
+      'done',
+      'echo "i2c_dev=$(ls /dev/i2c-* 2>/dev/null | head -n 1)"',
+      'echo "spi_dev=$(ls /dev/spidev* 2>/dev/null | head -n 1)"',
+      'echo "ssh_svc=$(systemctl is-active ssh 2>/dev/null || systemctl is-active sshd 2>/dev/null || echo inactive)"'
+    ].join('; ');
+    const res = await sshManager.execCommand(sessionId, cmd);
+    const kv = {};
+    for (const line of String(res.stdout || '').split(/\r?\n/)) {
+      const idx = line.indexOf('=');
+      if (idx > 0) {
+        kv[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+    }
+    const cfg = {
+      ssh: kv.get_ssh !== '' ? kv.get_ssh === '0' : kv.ssh_svc === 'active',
+      i2c: kv.get_i2c !== '' ? kv.get_i2c === '0' : Boolean(kv.i2c_dev),
+      spi: kv.get_spi !== '' ? kv.get_spi === '0' : Boolean(kv.spi_dev),
+      serial: kv.get_serial_hw === '0',
+      onewire: kv.get_onewire === '0',
+      camera: kv.get_camera === '0',
+      vnc: kv.get_vnc === '0',
+      fan: kv.get_fan === '0'
+    };
+    const items = RASPI_CONFIG_META.map((meta) => ({
+      ...meta,
+      enabled: Boolean(cfg[meta.key])
+    }));
+    return {
+      ...cfg,
+      config: { ...cfg },
+      items
+    };
+  }
+
   const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
   const cfg = ensureDemoRaspiConfig(ds);
   const items = RASPI_CONFIG_META.map((meta) => ({
     ...meta,
@@ -1238,27 +1632,37 @@ async function setRaspiConfig(sessionId, key, enabled) {
   }
   const boolVal = Boolean(enabled);
 
-  const ds = getEffectiveDemoState(sessionId);
-  const cfg = ensureDemoRaspiConfig(ds);
-  cfg[cleanKey] = boolVal;
-
   if (isRealSsh(sessionId)) {
-    const flag = boolVal ? '0' : '1'; // Notice: in raspi-config nonint, 0 = enable, 1 = disable
+    const flag = boolVal ? '0' : '1'; // In raspi-config nonint, 0 = enable, 1 = disable
     const mapCmd = {
-      ssh: `sudo raspi-config nonint do_ssh ${flag}`,
-      i2c: `sudo raspi-config nonint do_i2c ${flag}`,
-      spi: `sudo raspi-config nonint do_spi ${flag}`,
-      serial: `sudo raspi-config nonint do_serial_hw ${flag}`,
-      onewire: `sudo raspi-config nonint do_onewire ${flag}`,
-      vnc: `sudo raspi-config nonint do_vnc ${flag}`,
-      camera: `sudo raspi-config nonint do_camera ${flag}`
+      ssh: `raspi-config nonint do_ssh ${flag}`,
+      i2c: `raspi-config nonint do_i2c ${flag}`,
+      spi: `raspi-config nonint do_spi ${flag}`,
+      serial: `raspi-config nonint do_serial_hw ${flag}`,
+      onewire: `raspi-config nonint do_onewire ${flag}`,
+      vnc: `raspi-config nonint do_vnc ${flag}`,
+      camera: `raspi-config nonint do_camera ${flag}`,
+      fan: `raspi-config nonint do_fan ${flag}`
     };
     if (mapCmd[cleanKey]) {
-      try {
-        await sshManager.execCommand(sessionId, `${mapCmd[cleanKey]} 2>/dev/null || true`);
-      } catch (_) {}
+      const runner =
+        typeof sshManager.execSudoCommand === 'function'
+          ? (c) => sshManager.execSudoCommand(sessionId, c)
+          : (c) => sshManager.execCommand(sessionId, `sudo ${c}`);
+      const res = await runner(`${mapCmd[cleanKey]} 2>&1`);
+      if (res && res.exitCode && res.exitCode !== 0 && (res.stdout || res.stderr)) {
+        throw new Error((res.stdout || res.stderr).trim());
+      }
     }
+    return await getRaspiConfig(sessionId);
   }
+
+  const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
+  const cfg = ensureDemoRaspiConfig(ds);
+  cfg[cleanKey] = boolVal;
 
   return await getRaspiConfig(sessionId);
 }
@@ -1289,6 +1693,75 @@ async function getNetworkDetails(sessionId) {
     sshManager && typeof sshManager.listPortForwards === 'function'
       ? sshManager.listPortForwards(sid) || []
       : [];
+
+  if (isRealSsh(sessionId)) {
+    const cmd = [
+      'echo "===IFACES==="; ip -br addr 2>/dev/null',
+      'echo "===PORTS==="; (ss -tulnp 2>/dev/null || ss -tuln 2>/dev/null || netstat -tuln 2>/dev/null || true)'
+    ].join('; ');
+    const res = await sshManager.execCommand(sessionId, cmd);
+    const out = String(res.stdout || '');
+    const interfaces = [];
+    const listeningPorts = [];
+    let section = '';
+
+    for (const rawLine of out.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line === '===IFACES===') { section = 'ifaces'; continue; }
+      if (line === '===PORTS===') { section = 'ports'; continue; }
+      if (section === 'ifaces') {
+        const parts = line.split(/\s+/);
+        const name = parts[0];
+        if (!name || name === 'lo') continue;
+        const state = parts[1] || 'UNKNOWN';
+        const ipv4 = parts.slice(2).find((tok) => /^\d+\.\d+\.\d+\.\d+/.test(tok)) || '';
+        interfaces.push({
+          name,
+          ip: ipv4 ? ipv4.split('/')[0] : '',
+          netmask: '',
+          mac: '',
+          state
+        });
+      } else if (section === 'ports') {
+        if (/^(Netid|Proto|Active)/i.test(line)) continue;
+        const parts = line.split(/\s+/);
+        if (parts.length >= 5) {
+          const proto = parts[0].toLowerCase();
+          const state = parts[1];
+          const localAddrPort = parts[4];
+          const colonIdx = localAddrPort.lastIndexOf(':');
+          const localAddress = colonIdx > 0 ? localAddrPort.slice(0, colonIdx) : localAddrPort;
+          const port = colonIdx > 0 ? Number(localAddrPort.slice(colonIdx + 1)) || 0 : 0;
+          const procStr = parts.slice(6).join(' ');
+          const procMatch = procStr.match(/"([^"]+)",pid=(\d+)/);
+          listeningPorts.push({
+            proto,
+            localAddress,
+            ip: localAddress,
+            local: port ? `${localAddress}:${port}` : localAddress,
+            port,
+            pid: procMatch ? Number(procMatch[2]) : null,
+            process: procMatch ? procMatch[1] : procStr || '-',
+            state
+          });
+        }
+      }
+    }
+
+    return {
+      interfaces,
+      listeningPorts,
+      ports: listeningPorts,
+      sockets: listeningPorts,
+      forwards,
+      tunnels: forwards
+    };
+  }
+
+  if (!isTestMode() || !meta.ds) {
+    throw noSessionError();
+  }
 
   const interfaces = meta.isKali
     ? [
@@ -1397,47 +1870,48 @@ async function safeDiscoverTailscalePeers() {
   return {
     installed: false,
     localNode: {
-      ip: '100.64.10.5',
+      ip: '',
       hostname: winHost,
-      magicDns: `${winHost}.tailnet.ts.net`,
-      online: true,
-      status: 'Simulator Mesh Active'
+      magicDns: '',
+      online: false,
+      status: 'Not Installed'
     },
-    peers: DEFAULT_TAILSCALE_PEERS.map((p) => ({ ...p }))
+    peers: []
   };
 }
 
 async function getTailscaleStatus(sessionId) {
   const meta = getSessionTargetMeta(sessionId);
-  const sid = (meta.session && (meta.session.sessionId || meta.session.id)) || sessionId || 'demo-pi5';
+  const isMockSession = Boolean(isTestMode() && meta.session && meta.session.mode === 'demo' && meta.ds);
+  const sid = (meta.session && (meta.session.sessionId || meta.session.id)) || sessionId || null;
   const localDiscovery = await safeDiscoverTailscalePeers();
   const localNode = localDiscovery.localNode || {};
   const winHost = localNode.hostname || os.hostname() || 'windows-workstation';
 
   const localHost = {
     installed: Boolean(localDiscovery.installed),
-    online: localNode.online !== undefined ? Boolean(localNode.online) : true,
-    ip: localNode.ip || '100.64.10.5',
+    online: Boolean(localNode.online),
+    ip: localNode.ip || (isMockSession ? '100.64.10.5' : ''),
     hostname: winHost,
-    magicDns: localNode.magicDns || `${String(winHost).toLowerCase()}.tailnet.ts.net`,
-    status: localNode.status || (localDiscovery.installed ? 'Running' : 'Simulator Mesh Active')
+    magicDns: localNode.magicDns || (isMockSession ? `${String(winHost).toLowerCase()}.tailnet.ts.net` : ''),
+    status: localNode.status || (localDiscovery.installed ? 'Running' : isMockSession ? 'Test Mock Active' : 'Not Installed')
   };
 
   let remoteSession = {
-    connected: Boolean(meta.session ? meta.session.connected !== false : true),
+    connected: Boolean(meta.session && meta.session.connected !== false),
     sessionId: sid,
     osType: meta.osType,
     connectionVia: meta.connectionVia,
-    tailscaleEnabled: true,
-    ip: meta.tailscaleIp,
-    ipv6: meta.ipv6,
-    hostname: meta.hostname,
-    magicDns: meta.magicDns,
-    tailnet: meta.tailnet,
-    sshEnabled: meta.sshEnabled,
-    relayMode: meta.relayMode,
-    derpRegion: meta.derpRegion,
-    version: meta.version
+    tailscaleEnabled: Boolean(isMockSession || (meta.tailscaleIp && /^100\./.test(meta.tailscaleIp))),
+    ip: meta.tailscaleIp || '',
+    ipv6: meta.ipv6 || '',
+    hostname: meta.hostname || '',
+    magicDns: meta.magicDns || '',
+    tailnet: meta.tailnet || '',
+    sshEnabled: Boolean(meta.sshEnabled),
+    relayMode: meta.relayMode || 'none',
+    derpRegion: meta.derpRegion || '',
+    version: meta.version || ''
   };
 
   let remoteJsonPeers = [];
@@ -1448,20 +1922,20 @@ async function getTailscaleStatus(sessionId) {
         const parsed = JSON.parse(res.stdout);
         const selfNode = parsed.Self || {};
         const tsIps = Array.isArray(selfNode.TailscaleIPs) ? selfNode.TailscaleIPs : [];
-        const ipv4 = tsIps.find((ip) => !ip.includes(':')) || remoteSession.ip;
-        const ipv6 = tsIps.find((ip) => ip.includes(':')) || remoteSession.ipv6;
-        const dnsName = String(selfNode.DNSName || '').replace(/\.$/, '') || remoteSession.magicDns;
+        const ipv4 = tsIps.find((ip) => !ip.includes(':')) || '';
+        const ipv6 = tsIps.find((ip) => ip.includes(':')) || '';
+        const dnsName = String(selfNode.DNSName || '').replace(/\.$/, '');
         remoteSession = {
           ...remoteSession,
           tailscaleEnabled: parsed.BackendState === 'Running' || Boolean(ipv4),
           ip: ipv4,
           ipv6,
           hostname: selfNode.HostName || remoteSession.hostname,
-          magicDns: dnsName,
-          tailnet: parsed.MagicDNSSuffix || remoteSession.tailnet,
-          relayMode: selfNode.Relay ? 'derp' : 'direct',
-          derpRegion: selfNode.Relay ? String(selfNode.Relay).toUpperCase() : remoteSession.derpRegion,
-          version: parsed.Version || remoteSession.version
+          magicDns: dnsName || remoteSession.magicDns,
+          tailnet: parsed.MagicDNSSuffix || '',
+          relayMode: parsed.BackendState === 'Running' ? (selfNode.Relay ? 'derp' : 'direct') : 'none',
+          derpRegion: selfNode.Relay ? String(selfNode.Relay).toUpperCase() : '',
+          version: parsed.Version || ''
         };
         if (parsed.Peer && typeof parsed.Peer === 'object') {
           remoteJsonPeers = Object.entries(parsed.Peer).map(([key, p], idx) => {
@@ -1473,27 +1947,32 @@ async function getTailscaleStatus(sessionId) {
               id: `ts-remote-${idx}-${key.slice(0, 6)}`,
               hostname: pHost,
               ip: pIp,
-              magicDns: String(p.DNSName || `${pHost}.tailnet.ts.net`).replace(/\.$/, ''),
+              magicDns: String(p.DNSName || '').replace(/\.$/, ''),
               os: pOs,
               osType: /kali/i.test(pHost) || /kali/i.test(pOs) ? 'kali-linux' : /pi|raspbian/i.test(pHost) ? 'raspberry-pi' : 'linux-vm',
               online: Boolean(p.Online),
-              relay: p.CurAddr ? 'direct' : p.Relay || 'direct',
-              latencyMs: p.CurAddr ? 3.5 : 18.2,
-              sshOpen: true,
+              relay: p.CurAddr ? 'direct' : (p.Relay ? `derp:${p.Relay}` : 'offline'),
+              latencyMs: null,
+              sshOpen: Boolean(p.Online),
               isSimulator: false
             };
           });
         }
+      } else {
+        remoteSession.tailscaleEnabled = false;
       }
-    } catch (_) {}
+    } catch (_) {
+      remoteSession.tailscaleEnabled = false;
+    }
   }
 
-  // Combine peers from demoState.tailscale.peers, localDiscovery.peers, remoteJsonPeers, and DEFAULT_TAILSCALE_PEERS
   const demoPeers =
-    meta.ds && meta.ds.tailscale && Array.isArray(meta.ds.tailscale.peers)
+    isMockSession && meta.ds && meta.ds.tailscale && Array.isArray(meta.ds.tailscale.peers)
       ? meta.ds.tailscale.peers
       : [];
-  const discoveredPeers = Array.isArray(localDiscovery.peers) ? localDiscovery.peers : [];
+  const discoveredPeers = Array.isArray(localDiscovery.peers)
+    ? localDiscovery.peers.filter((p) => !p.isSimulator)
+    : [];
 
   const peerMap = new Map();
   const addPeerCandidate = (p, idx) => {
@@ -1504,19 +1983,17 @@ async function getTailscaleStatus(sessionId) {
     if (!key) return;
 
     const existing = peerMap.get(key) || {};
-    const mergedIp = ip || existing.ip || '100.104.28.64';
+    const mergedIp = ip || existing.ip || '';
     const mergedHost = String(hostname).split(' ')[0].replace(/\.tailnet\.ts\.net$/, '');
     const isKaliPeer =
       p.osType === 'kali-linux' ||
       existing.osType === 'kali-linux' ||
       /kali/i.test(mergedHost) ||
-      /kali/i.test(p.os || '') ||
-      mergedIp === '100.104.28.64';
+      /kali/i.test(p.os || '');
     const isPiPeer =
       p.osType === 'raspberry-pi' ||
       existing.osType === 'raspberry-pi' ||
-      /raspberry|pi/i.test(mergedHost) ||
-      mergedIp === '100.88.14.12';
+      /raspberry|\bpi\b/i.test(mergedHost);
 
     const osType = isKaliPeer
       ? 'kali-linux'
@@ -1525,46 +2002,32 @@ async function getTailscaleStatus(sessionId) {
       : p.osType || existing.osType || 'linux-vm';
 
     const relay = p.relay || existing.relay || 'direct';
-    const defaultLat =
-      relay === 'local'
-        ? 0.4
-        : String(relay).includes('derp')
-        ? 18.6
-        : isKaliPeer
-        ? 3.8
-        : 2.4;
-
     const isCurrentSession = Boolean(
-      mergedIp === remoteSession.ip ||
-        mergedHost === remoteSession.hostname ||
-        (p.magicDns && p.magicDns === remoteSession.magicDns)
+      (mergedIp && remoteSession.ip && mergedIp === remoteSession.ip) ||
+        (mergedHost && remoteSession.hostname && mergedHost === remoteSession.hostname) ||
+        (p.magicDns && remoteSession.magicDns && p.magicDns === remoteSession.magicDns)
     );
 
     peerMap.set(key, {
       id: p.id || existing.id || `ts-peer-${mergedHost}`,
       hostname: mergedHost,
       ip: mergedIp,
-      magicDns: p.magicDns || existing.magicDns || `${mergedHost}.tailnet.ts.net`,
-      os:
-        p.os ||
-        existing.os ||
-        (isKaliPeer
-          ? 'Kali GNU/Linux Rolling'
-          : isPiPeer
-          ? 'Debian GNU/Linux 12 (bookworm)'
-          : 'Linux'),
+      magicDns: p.magicDns || existing.magicDns || '',
+      os: p.os || existing.os || 'Linux',
       osType,
       online: p.online !== undefined ? Boolean(p.online) : existing.online !== undefined ? existing.online : true,
       relay,
-      latencyMs: Number(p.latencyMs ?? existing.latencyMs ?? defaultLat),
+      latencyMs: p.latencyMs !== undefined ? p.latencyMs : (existing.latencyMs !== undefined ? existing.latencyMs : null),
       sshOpen: p.sshOpen !== undefined ? Boolean(p.sshOpen) : existing.sshOpen !== undefined ? existing.sshOpen : true,
       isCurrentSession,
-      isSimulator: p.isSimulator !== undefined ? Boolean(p.isSimulator) : existing.isSimulator !== undefined ? existing.isSimulator : true
+      isSimulator: Boolean(p.isSimulator)
     });
   };
 
-  DEFAULT_TAILSCALE_PEERS.forEach(addPeerCandidate);
-  demoPeers.forEach(addPeerCandidate);
+  if (isMockSession) {
+    DEFAULT_TAILSCALE_PEERS.forEach(addPeerCandidate);
+    demoPeers.forEach(addPeerCandidate);
+  }
   discoveredPeers.forEach(addPeerCandidate);
   remoteJsonPeers.forEach(addPeerCandidate);
 
@@ -1579,8 +2042,11 @@ async function getTailscaleStatus(sessionId) {
 async function pingTailscalePeer(sessionId, targetIpOrHost) {
   const rawTarget =
     targetIpOrHost === undefined || targetIpOrHost === null || String(targetIpOrHost).trim() === ''
-      ? '100.104.28.64'
+      ? (isTestMode() ? '100.104.28.64' : '')
       : String(targetIpOrHost).trim();
+  if (!rawTarget) {
+    throw new Error('Target IP or hostname is required.');
+  }
   if (rawTarget.startsWith('-')) {
     throw new Error('Invalid or unsafe targetIpOrHost: flag injection is not allowed');
   }
@@ -1588,25 +2054,27 @@ async function pingTailscalePeer(sessionId, targetIpOrHost) {
   const escapedTarget = escapeShellArg(target);
 
   if (isRealSsh(sessionId)) {
-    try {
-      const res = await sshManager.execCommand(
-        sessionId,
-        `tailscale ping --timeout=2s -c 1 ${escapedTarget} 2>&1 || ping -c 1 -W 2 ${escapedTarget} 2>&1`
-      );
-      const rawOutput = String((res && (res.stdout || res.stderr)) || '').trim();
-      if (rawOutput && /pong from|bytes from/i.test(rawOutput)) {
-        const latMatch = rawOutput.match(/in\s+([\d.]+)\s*ms/i) || rawOutput.match(/time=([\d.]+)\s*ms/i);
-        const latencyMs = latMatch ? Number(parseFloat(latMatch[1]).toFixed(1)) : 4.2;
-        const isDerp = /via DERP/i.test(rawOutput) && !/via \d+\.\d+\.\d+\.\d+/i.test(rawOutput);
-        return {
-          target,
-          reachable: true,
-          latencyMs,
-          path: isDerp ? 'DERP relay' : 'direct P2P (WireGuard)',
-          rawOutput
-        };
-      }
-    } catch (_) {}
+    const res = await sshManager.execCommand(
+      sessionId,
+      `tailscale ping --timeout=2s -c 1 ${escapedTarget} 2>&1 || ping -c 1 -W 2 ${escapedTarget} 2>&1`
+    );
+    const rawOutput = String((res && (res.stdout || res.stderr)) || '').trim();
+    const reachable = Boolean(rawOutput && /pong from|bytes from/i.test(rawOutput));
+    const latMatch = rawOutput.match(/in\s+([\d.]+)\s*ms/i) || rawOutput.match(/time=([\d.]+)\s*ms/i);
+    const latencyMs = latMatch ? Number(parseFloat(latMatch[1]).toFixed(1)) : null;
+    const isDerp = /via DERP/i.test(rawOutput) && !/via \d+\.\d+\.\d+\.\d+/i.test(rawOutput);
+    return {
+      target,
+      reachable,
+      latencyMs,
+      path: !reachable ? 'unreachable' : isDerp ? 'DERP relay' : 'direct P2P (WireGuard)',
+      rawOutput
+    };
+  }
+
+  const ds = getEffectiveDemoState(sessionId);
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
   }
 
   const isDerpPeer = target.includes('100.119.44.90') || /vps|exit/i.test(target);
@@ -1644,41 +2112,53 @@ async function pingTailscalePeer(sessionId, targetIpOrHost) {
 }
 
 async function enableTailscaleSsh(sessionId) {
+  if (isRealSsh(sessionId)) {
+    const runner =
+      typeof sshManager.execSudoCommand === 'function'
+        ? (c) => sshManager.execSudoCommand(sessionId, c)
+        : (c) => sshManager.execCommand(sessionId, `sudo ${c}`);
+    const res = await runner('tailscale up --ssh 2>&1');
+    const stdout = String((res && (res.stdout || res.stderr)) || '').trim();
+    if (res && res.exitCode && res.exitCode !== 0) {
+      throw new Error(stdout || 'Failed to enable Tailscale SSH');
+    }
+    const status = await getTailscaleStatus(sessionId);
+    return {
+      sshEnabled: true,
+      stdout: stdout || 'Tailscale SSH enabled.',
+      status
+    };
+  }
+
   const meta = getSessionTargetMeta(sessionId);
   const ds = meta.ds;
-  if (ds) {
-    if (!ds.tailscale || typeof ds.tailscale !== 'object') {
-      ds.tailscale = {
-        sshEnabled: true,
-        self: {
-          ip: meta.tailscaleIp,
-          hostname: meta.hostname,
-          magicDns: meta.magicDns,
-          sshEnabled: true
-        }
-      };
-    } else {
-      ds.tailscale.sshEnabled = true;
-      if (ds.tailscale.self && typeof ds.tailscale.self === 'object') {
-        ds.tailscale.self.sshEnabled = true;
+  if (!isTestMode() || !ds) {
+    throw noSessionError();
+  }
+
+  if (!ds.tailscale || typeof ds.tailscale !== 'object') {
+    ds.tailscale = {
+      sshEnabled: true,
+      self: {
+        ip: meta.tailscaleIp,
+        hostname: meta.hostname,
+        magicDns: meta.magicDns,
+        sshEnabled: true
       }
+    };
+  } else {
+    ds.tailscale.sshEnabled = true;
+    if (ds.tailscale.self && typeof ds.tailscale.self === 'object') {
+      ds.tailscale.self.sshEnabled = true;
     }
   }
 
-  let stdout = '';
-  try {
-    const res = await sshManager.execCommand(sessionId, 'sudo tailscale up --ssh');
-    stdout = (res && (res.stdout || res.stderr)) || '';
-  } catch (_) {}
-
-  if (!stdout.trim()) {
-    stdout = `[Tailscale SSH] Enabled Tailscale SSH server on ${meta.hostname} (${meta.tailscaleIp} / ${meta.magicDns}). Keyless Tailnet policy verification active on port 22.`;
-  }
-
+  const res = await sshManager.execCommand(sessionId, 'sudo tailscale up --ssh');
+  const stdout = ((res && (res.stdout || res.stderr)) || '').trim();
   const status = await getTailscaleStatus(sessionId);
   return {
     sshEnabled: true,
-    stdout: stdout.trim(),
+    stdout: stdout || `[Tailscale SSH] Enabled Tailscale SSH server on ${meta.hostname}.`,
     status
   };
 }
@@ -1701,37 +2181,50 @@ async function runNetSecAudit(sessionId, { target = '127.0.0.1', mode = 'quick' 
   }
 
   if (isRealSsh(sessionId)) {
-    try {
-      const topCount = cleanMode === 'full' ? 100 : 25;
-      const res = await sshManager.execCommand(
-        sessionId,
-        `nmap -sV -T4 --top-ports ${topCount} -- ${escapedTarget} 2>/dev/null || ss -tulnp 2>/dev/null`
-      );
-      const rawOutput = String((res && res.stdout) || '').trim();
-      const openPorts = [];
-      for (const line of rawOutput.split(/\r?\n/)) {
-        const m = line.trim().match(/^(\d+)\/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)(?:\s+(.*))?$/i);
-        if (m && m[3].toLowerCase() === 'open') {
+    const topCount = cleanMode === 'full' ? 100 : 25;
+    const res = await sshManager.execCommand(
+      sessionId,
+      `nmap -sV -T4 --top-ports ${topCount} -- ${escapedTarget} 2>/dev/null || ss -tulnp 2>/dev/null || ss -tuln 2>/dev/null`
+    );
+    const rawOutput = String((res && res.stdout) || '').trim();
+    const openPorts = [];
+    for (const line of rawOutput.split(/\r?\n/)) {
+      const m = line.trim().match(/^(\d+)\/(tcp|udp)\s+(open|filtered|closed)\s+(\S+)(?:\s+(.*))?$/i);
+      if (m && m[3].toLowerCase() === 'open') {
+        openPorts.push({
+          port: Number(m[1]),
+          protocol: m[2].toLowerCase(),
+          state: 'open',
+          service: m[4],
+          version: (m[5] || 'Active Service').trim()
+        });
+      } else {
+        // Fallback parser for ss -tuln/ss -tulnp output when nmap is not installed
+        const sm = line.trim().match(/^(tcp|udp)\s+(LISTEN|UNCONN)\s+\d+\s+\d+\s+\S+:(\d+)\s+/i);
+        if (sm) {
+          const procM = line.match(/users:\(\("([^"]+)"/);
           openPorts.push({
-            port: Number(m[1]),
-            protocol: m[2].toLowerCase(),
+            port: Number(sm[3]),
+            protocol: sm[1].toLowerCase(),
             state: 'open',
-            service: m[4],
-            version: (m[5] || 'Active Service').trim()
+            service: procM ? procM[1] : sm[1].toLowerCase(),
+            version: sm[2]
           });
         }
       }
-      if (openPorts.length > 0) {
-        return {
-          target: cleanTarget,
-          mode: cleanMode,
-          timestamp: Date.now(),
-          durationMs: Math.max(18, Date.now() - startMs),
-          openPorts,
-          rawOutput
-        };
-      }
-    } catch (_) {}
+    }
+    return {
+      target: cleanTarget,
+      mode: cleanMode,
+      timestamp: Date.now(),
+      durationMs: Math.max(10, Date.now() - startMs),
+      openPorts,
+      rawOutput
+    };
+  }
+
+  if (!isTestMode() || !meta.ds) {
+    throw noSessionError();
   }
 
   const isTargetKali =
@@ -1810,6 +2303,7 @@ async function runNetSecAudit(sessionId, { target = '127.0.0.1', mode = 'quick' 
 module.exports = {
   escapeShellArg,
   assertSafeIdentifier,
+  clearSessionCaches,
   getTelemetry,
   notifyCommandSpike,
   getGpioHeader,

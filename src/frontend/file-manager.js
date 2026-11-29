@@ -5,13 +5,22 @@
 (function () {
   'use strict';
 
-  const REMOTE_BOOKMARKS = [
-    { label: '/home/pi', path: '/home/pi' },
-    { label: '/boot/firmware', path: '/boot/firmware' },
-    { label: '/etc', path: '/etc' },
-    { label: '/var/log', path: '/var/log' },
-    { label: '/tmp', path: '/tmp' }
-  ];
+  function getRemoteBookmarks() {
+    const sess = window.PiApp && window.PiApp.state && window.PiApp.state.activeSession;
+    const home =
+      (sess && sess.defaultRemotePath) ||
+      (sess && sess.username ? (sess.username === 'root' ? '/root' : `/home/${sess.username}`) : '/home/pi');
+    const items = [
+      { label: home, path: home },
+      { label: '/etc', path: '/etc' },
+      { label: '/var/log', path: '/var/log' },
+      { label: '/tmp', path: '/tmp' }
+    ];
+    if (!sess || sess.osType !== 'kali-linux') {
+      items.splice(1, 0, { label: '/boot/firmware', path: '/boot/firmware' });
+    }
+    return items;
+  }
 
   const state = {
     initialized: false,
@@ -27,7 +36,7 @@
     selectedLocal: new Set(),
     lastLocalClickedIdx: -1,
     localLoading: false,
-    // Remote Raspberry Pi SFTP state
+    // Remote SFTP state
     remotePath: '/home/pi',
     remoteParentPath: '/home',
     remoteItems: [],
@@ -36,9 +45,10 @@
     lastRemoteClickedIdx: -1,
     remoteLoading: false,
     // Modals & staging
-    editorModal: null, // { path, content, sudo, saving, isNew }
+    editorModal: null, // { scope: 'remote'|'local', path, content, sudo, saving, isNew }
     chmodModal: null, // { path, name, isDirectory, octal: '755', bits: {...} }
     promptModal: null, // { title, label, defaultValue, onSubmit }
+    confirmModal: null, // { title, message, confirmLabel, onConfirm }
     stagedTempPaths: new Map(), // remotePath -> localTempPath
     lastSessionId: null
   };
@@ -46,8 +56,7 @@
   function getSessionId() {
     return (
       (window.PiApp && window.PiApp.state && window.PiApp.state.sessionId) ||
-      state.lastSessionId ||
-      'demo-pi5'
+      ''
     );
   }
 
@@ -107,7 +116,8 @@
       month: 'short',
       day: '2-digit',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      hour12: false
     });
   }
 
@@ -166,9 +176,18 @@
   }
 
   async function loadRemoteDir(targetPath) {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.remoteLoading = false;
+      state.remoteItems = [];
+      state.selectedRemote.clear();
+      state.lastRemoteClickedIdx = -1;
+      renderRemotePaneOnly();
+      updateBridgeCounts();
+      return;
+    }
     state.remoteLoading = true;
     const pathToLoad = targetPath || state.remotePath || '/home/pi';
-    const sessionId = getSessionId();
     try {
       const res = await apiCall(
         `/api/fs/remote/list?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(pathToLoad)}`
@@ -188,13 +207,22 @@
   }
 
   async function refreshBoth() {
-    await Promise.all([loadLocalDir(state.localPath), loadRemoteDir(state.remotePath)]);
+    if (getSessionId()) {
+      await Promise.all([loadLocalDir(state.localPath), loadRemoteDir(state.remotePath)]);
+    } else {
+      await loadLocalDir(state.localPath);
+      renderRemotePaneOnly();
+    }
   }
 
   /**
    * Bidirectional transfer helper: calls POST /api/fs/transfer
    */
   async function runTransfer(direction, items, destinationDir) {
+    if (!getSessionId()) {
+      toast('Connect to a device first', 'warning');
+      return;
+    }
     if (!items || items.length === 0) {
       toast(`Select at least one item to ${direction}`, 'warning');
       return;
@@ -236,6 +264,10 @@
    * External Windows File Explorer drop onto Remote Pi Pane
    */
   async function handleExternalDropToRemote(fileList) {
+    if (!getSessionId()) {
+      toast('Connect to a device first', 'warning');
+      return;
+    }
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
@@ -276,6 +308,7 @@
 
       const res = await fetch('/api/fs/upload-drop', {
         method: 'POST',
+        headers: { 'X-Requested-With': 'PiPulseStudio' },
         body: fd
       });
       const data = await res.json();
@@ -326,7 +359,7 @@
   }
 
   /**
-   * Built-in Remote File Code/Config Editor
+   * Built-in Remote or Local File Code/Config Editor
    */
   async function openRemoteEditor(remotePath, isNew = false) {
     if (!remotePath) return;
@@ -337,6 +370,7 @@
 
     if (isNew) {
       state.editorModal = {
+        scope: 'remote',
         path: remotePath,
         content: '',
         sudo: autoSudo,
@@ -352,6 +386,7 @@
         `/api/fs/remote/read?sessionId=${encodeURIComponent(getSessionId())}&path=${encodeURIComponent(remotePath)}`
       );
       state.editorModal = {
+        scope: 'remote',
         path: remotePath,
         content: typeof res.content === 'string' ? res.content : '',
         sudo: autoSudo,
@@ -362,6 +397,55 @@
     } catch (err) {
       toast(`Cannot open remote file: ${err.message}`, 'error');
     }
+  }
+
+  async function openLocalEditor(localPath) {
+    if (!localPath) return;
+    const lower = String(localPath).toLowerCase();
+    const binaryExts = ['.exe', '.dll', '.apk', '.zip', '.gz', '.tar', '.7z', '.rar', '.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.mp4', '.mp3', '.pdf', '.iso', '.img', '.bin'];
+    if (binaryExts.some((ext) => lower.endsWith(ext))) {
+      await revealLocalPath(localPath);
+      return;
+    }
+    try {
+      const res = await apiCall(`/api/fs/local/read?path=${encodeURIComponent(localPath)}`);
+      if (Number(res.size || 0) > 1024 * 1024) {
+        toast('File is larger than 1 MB — opening folder in Explorer instead', 'info');
+        await revealLocalPath(localPath);
+        return;
+      }
+      state.editorModal = {
+        scope: 'local',
+        path: localPath,
+        content: typeof res.content === 'string' ? res.content : '',
+        sudo: false,
+        saving: false,
+        isNew: false
+      };
+      renderModals();
+    } catch (err) {
+      toast(`Cannot open local file: ${err.message}`, 'error');
+    }
+  }
+
+  async function revealLocalPath(targetPath) {
+    const target = targetPath || state.localPath;
+    if (!target) return;
+    if (window.piDesktop && typeof window.piDesktop.revealInExplorer === 'function') {
+      window.piDesktop.revealInExplorer(target);
+      return;
+    }
+    try {
+      await apiCall('/api/fs/local/reveal', { method: 'POST', body: { path: target } });
+      toast('Opened in Windows Explorer', 'info');
+    } catch (err) {
+      toast(`Could not open Explorer: ${err.message}`, 'error');
+    }
+  }
+
+  function openConfirmModal({ title, message, confirmLabel = 'Delete', onConfirm }) {
+    state.confirmModal = { title, message, confirmLabel, onConfirm };
+    renderModals();
   }
 
   /**
@@ -429,17 +513,37 @@
     style.textContent = `
       .pifiles-root {
         display: grid;
-        grid-template-columns: minmax(300px, 1fr) 128px minmax(300px, 1fr);
-        gap: 10px;
+        grid-template-columns: minmax(250px, 1fr) 96px minmax(250px, 1fr);
+        gap: 8px;
         width: 100%;
         height: 100%;
         min-height: 0;
+        padding: 6px 8px;
         color: #e2e8f0;
         font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
       }
-      @media (max-width: 1020px) {
+      @media (max-width: 880px) {
         .pifiles-root {
           grid-template-columns: 1fr;
+          grid-template-rows: 1fr auto 1fr;
+        }
+        .pifiles-bridge {
+          flex-direction: row !important;
+          padding: 6px 10px !important;
+        }
+        .pifiles-bridge-title {
+          display: none;
+        }
+        .pifiles-bridge-btn {
+          width: auto !important;
+          flex: 1;
+          flex-direction: row !important;
+          justify-content: center;
+          padding: 6px 10px !important;
+        }
+        .pifiles-bridge-sync {
+          width: auto !important;
+          margin-top: 0 !important;
         }
       }
       .pifiles-pane {
@@ -447,11 +551,12 @@
         flex-direction: column;
         background: #111827;
         border: 1px solid #1e293b;
-        border-radius: 10px;
+        border-radius: 9px;
         overflow: hidden;
         min-height: 0;
+        min-width: 0;
         height: 100%;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 20px rgba(0, 0, 0, 0.3);
         transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
       }
       .pifiles-pane.dropzone-active {
@@ -463,7 +568,7 @@
         display: flex;
         flex-direction: column;
         gap: 6px;
-        padding: 8px 10px;
+        padding: 7px 9px;
         background: #0b111e;
         border-bottom: 1px solid #1e293b;
         flex-shrink: 0;
@@ -473,50 +578,65 @@
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        min-width: 0;
       }
       .pifiles-pane-title {
         display: flex;
         align-items: center;
-        gap: 7px;
-        font-size: 12.5px;
+        gap: 6px;
+        font-size: 12px;
         font-weight: 700;
         color: #f8fafc;
-      }
-      .pifiles-shortcuts-bar {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        flex-wrap: wrap;
-      }
-      .pifiles-pill {
-        padding: 2px 8px;
-        border-radius: 5px;
-        font-size: 11px;
-        font-weight: 600;
-        background: #111827;
-        border: 1px solid #1e293b;
-        color: #94a3b8;
-        cursor: pointer;
-        transition: all 120ms ease;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .pifiles-pill:hover, .pifiles-pill.active {
-        color: #ffffff;
+      .pifiles-toolbar-group {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        flex-shrink: 0;
+      }
+      .pifiles-jump-select {
+        background: #111827;
+        border: 1px solid #1e293b;
+        border-radius: 6px;
+        padding: 3px 6px;
+        height: 26px;
+        color: #cbd5e1;
+        font-size: 11px;
+        font-weight: 600;
+        outline: none;
+        cursor: pointer;
+        max-width: 114px;
+        flex-shrink: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color-scheme: dark;
+      }
+      .pifiles-jump-select:focus {
         border-color: #06b6d4;
-        background: rgba(6, 182, 212, 0.15);
+      }
+      .pifiles-jump-select option {
+        background: #0f172a;
+        color: #f8fafc;
       }
       .pifiles-path-row {
         display: flex;
         align-items: center;
         gap: 5px;
+        min-width: 0;
       }
       .pifiles-path-input {
         flex: 1;
+        min-width: 0;
         background: #060911;
         border: 1px solid #1e293b;
         border-radius: 6px;
-        padding: 5px 8px;
+        padding: 4px 8px;
         color: #f8fafc;
         font-family: 'Cascadia Code', 'Consolas', monospace;
         font-size: 11.5px;
@@ -526,55 +646,43 @@
         border-color: #06b6d4;
       }
       .pifiles-search-input {
-        width: 120px;
+        width: 96px;
+        flex-shrink: 0;
         background: #060911;
         border: 1px solid #1e293b;
         border-radius: 6px;
-        padding: 5px 8px;
+        padding: 4px 7px;
         color: #cbd5e1;
-        font-size: 11.5px;
+        font-size: 11px;
         outline: none;
       }
       .pifiles-search-input:focus {
         border-color: #06b6d4;
       }
-      .pifiles-breadcrumbs {
-        display: flex;
-        align-items: center;
-        gap: 3px;
-        flex-wrap: wrap;
-        font-size: 11px;
-        color: #64748b;
-      }
-      .pifiles-crumb {
-        color: #94a3b8;
-        cursor: pointer;
-        padding: 1px 4px;
-        border-radius: 4px;
-      }
-      .pifiles-crumb:hover {
-        color: #38bdf8;
-        background: rgba(6, 182, 212, 0.12);
-      }
       .pifiles-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
-        padding: 4px 8px;
-        border-radius: 6px;
-        font-size: 11px;
+        gap: 3px;
+        padding: 3px 6px;
+        border-radius: 5px;
+        font-size: 10.5px;
         font-weight: 600;
         color: #cbd5e1;
-        background: #1e293b;
-        border: 1px solid #334155;
+        background: #172033;
+        border: 1px solid #283548;
         cursor: pointer;
         transition: all 120ms ease;
         white-space: nowrap;
       }
       .pifiles-btn:hover {
         color: #ffffff;
-        background: #334155;
+        background: #283548;
+        border-color: #475569;
+      }
+      .pifiles-btn-icon {
+        padding: 3px 6px;
+        min-width: 24px;
       }
       .pifiles-btn-crimson {
         background: #ff2a6d;
@@ -590,18 +698,35 @@
         color: #34d399;
       }
       .pifiles-btn-emerald:hover {
-        background: rgba(16, 185, 129, 0.28);
+        background: #059669;
+        color: #ffffff;
+      }
+      .pifiles-mode-pill {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(6, 182, 212, 0.1);
+        border: 1px solid rgba(6, 182, 212, 0.28);
+        color: #38bdf8;
+        font-family: 'Cascadia Code', 'Consolas', monospace;
+        font-size: 10.5px;
+        cursor: pointer;
+        transition: all 110ms ease;
+      }
+      .pifiles-mode-pill:hover {
+        background: rgba(6, 182, 212, 0.25);
         color: #ffffff;
       }
       .pifiles-table-wrap {
         flex: 1;
-        min-height: 110px;
+        min-height: 90px;
         overflow-y: auto;
-        overflow-x: auto;
+        overflow-x: hidden;
         background: #090d16;
       }
       .pifiles-table {
         width: 100%;
+        table-layout: fixed;
         border-collapse: collapse;
         font-size: 12px;
       }
@@ -610,7 +735,7 @@
         top: 0;
         background: #0f172a;
         color: #94a3b8;
-        font-size: 10.5px;
+        font-size: 10px;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         font-weight: 700;
@@ -618,15 +743,18 @@
         padding: 6px 8px;
         border-bottom: 1px solid #1e293b;
         z-index: 2;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .pifiles-row {
-        border-bottom: 1px solid rgba(30, 41, 59, 0.55);
+        border-bottom: 1px solid rgba(30, 41, 59, 0.48);
         cursor: pointer;
         user-select: none;
         transition: background 90ms ease;
       }
       .pifiles-row:hover {
-        background: rgba(30, 41, 59, 0.65);
+        background: rgba(30, 41, 59, 0.6);
       }
       .pifiles-row.selected {
         background: rgba(255, 42, 109, 0.16);
@@ -637,6 +765,8 @@
       .pifiles-row td {
         padding: 5px 8px;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .pifiles-name-cell {
         display: flex;
@@ -644,6 +774,15 @@
         gap: 6px;
         font-weight: 500;
         color: #f1f5f9;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .pifiles-name-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        flex: 1;
       }
       .pifiles-name-cell.is-dir {
         color: #38bdf8;
@@ -658,14 +797,14 @@
         gap: 8px;
         background: #0b111e;
         border: 1px solid #1e293b;
-        border-radius: 10px;
-        padding: 10px 6px;
+        border-radius: 9px;
+        padding: 8px 6px;
         text-align: center;
       }
       .pifiles-bridge-btn {
         width: 100%;
-        padding: 8px 6px;
-        border-radius: 8px;
+        padding: 7px 4px;
+        border-radius: 7px;
         font-size: 11px;
         font-weight: 700;
         cursor: pointer;
@@ -679,8 +818,8 @@
         gap: 2px;
       }
       .pifiles-bridge-btn.upload {
-        border-color: rgba(255, 42, 109, 0.5);
-        background: rgba(255, 42, 109, 0.14);
+        border-color: rgba(255, 42, 109, 0.45);
+        background: rgba(255, 42, 109, 0.12);
         color: #fb7185;
       }
       .pifiles-bridge-btn.upload:hover {
@@ -688,13 +827,13 @@
         color: #ffffff;
       }
       .pifiles-bridge-btn.download {
-        border-color: rgba(16, 185, 129, 0.5);
-        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(16, 185, 129, 0.45);
+        background: rgba(16, 185, 129, 0.12);
         color: #34d399;
       }
       .pifiles-bridge-btn.download:hover {
-        background: #10b981;
-        color: #060911;
+        background: #059669;
+        color: #ffffff;
       }
       /* Modals */
       .pifiles-modal-backdrop {
@@ -747,34 +886,27 @@
     document.head.appendChild(style);
   }
 
-  function renderLocalBreadcrumbsHtml() {
-    const p = state.localPath || '';
-    if (!p) return '';
-    const parts = p.split(/[\\/]+/).filter(Boolean);
-    const isUnc = p.startsWith('\\\\');
-    let accum = '';
-    const crumbs = parts.map((seg, idx) => {
-      if (idx === 0 && seg.endsWith(':')) {
-        accum = seg + '\\';
-      } else {
-        accum = accum ? (accum.endsWith('\\') ? accum + seg : accum + '\\' + seg) : seg;
-      }
-      const target = isUnc && idx === 0 ? '\\\\' + accum : accum;
-      return `<span class="pifiles-crumb" data-local-crumb="${escapeHtml(target)}">${escapeHtml(seg)}</span>`;
-    });
-    return crumbs.join('<span>/</span>');
+  function renderLocalJumpOptionsHtml() {
+    const drives = (state.localDrives || []).map(
+      (d) => `<option value="${escapeHtml(d)}">💽 ${escapeHtml(d)}</option>`
+    );
+    const shortcuts = (state.localShortcuts || []).map(
+      (s) => `<option value="${escapeHtml(s.path)}">📁 ${escapeHtml(s.name)}</option>`
+    );
+    return `<option value="">Quick Jump…</option>${drives.join('')}${shortcuts.join('')}`;
   }
 
-  function renderRemoteBreadcrumbsHtml() {
-    const p = state.remotePath || '/home/pi';
-    const parts = p.split('/').filter(Boolean);
-    let accum = '';
-    const crumbs = [`<span class="pifiles-crumb" data-remote-crumb="/">/root</span>`];
-    parts.forEach((seg) => {
-      accum += '/' + seg;
-      crumbs.push(`<span class="pifiles-crumb" data-remote-crumb="${escapeHtml(accum)}">${escapeHtml(seg)}</span>`);
-    });
-    return crumbs.join('<span>/</span>');
+  function renderRemoteJumpOptionsHtml() {
+    const bookmarks = getRemoteBookmarks();
+    return (
+      `<option value="">Bookmarks…</option>` +
+      bookmarks
+        .map(
+          (b) =>
+            `<option value="${escapeHtml(b.path)}" ${state.remotePath === b.path ? 'selected' : ''}>${escapeHtml(b.label)}</option>`
+        )
+        .join('')
+    );
   }
 
   function getFilteredLocalItems() {
@@ -798,8 +930,8 @@
         <tr class="pifiles-row" data-local-parent="${escapeHtml(state.localParentPath)}">
           <td colspan="4">
             <div class="pifiles-name-cell is-dir">
-              <span>⬆️</span>
-              <span>.. (Parent Folder)</span>
+              <span>↩</span>
+              <span class="pifiles-name-text">..</span>
             </div>
           </td>
         </tr>
@@ -810,7 +942,7 @@
       html += `
         <tr>
           <td colspan="4" style="padding:24px;text-align:center;color:#64748b;">
-            ${state.localLoading ? 'Loading local Windows files...' : 'Folder is empty (drop remote Pi files here to download)'}
+            ${state.localLoading ? 'Loading local files...' : 'Empty folder'}
           </td>
         </tr>
       `;
@@ -831,13 +963,13 @@
           <td>
             <div class="pifiles-name-cell ${item.isDirectory ? 'is-dir' : ''}">
               <span>${escapeHtml(getFileIcon(item))}</span>
-              <span>${escapeHtml(item.name)}</span>
+              <span class="pifiles-name-text" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
             </div>
           </td>
           <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${escapeHtml(formatBytes(item.size, item.isDirectory))}</td>
           <td style="color:#64748b;font-size:11px;">${escapeHtml(formatDate(item.modifiedMs))}</td>
           <td style="text-align:right;">
-            <button type="button" class="pifiles-btn pifiles-local-upload-one" data-path="${escapeHtml(item.path)}" title="Upload to Raspberry Pi">Upload &rarr;</button>
+            <button type="button" class="pifiles-btn pifiles-btn-icon pifiles-local-upload-one" data-path="${escapeHtml(item.path)}" title="Upload to remote">↑</button>
           </td>
         </tr>
       `;
@@ -847,6 +979,15 @@
   }
 
   function renderRemoteRowsHtml() {
+    if (!getSessionId()) {
+      return `
+        <tr>
+          <td colspan="5" style="padding:28px;text-align:center;color:#64748b;">
+            Connect to a device to browse remote SFTP files.
+          </td>
+        </tr>
+      `;
+    }
     const items = getFilteredRemoteItems();
     let html = '';
 
@@ -855,8 +996,8 @@
         <tr class="pifiles-row" data-remote-parent="${escapeHtml(state.remoteParentPath)}">
           <td colspan="5">
             <div class="pifiles-name-cell is-dir">
-              <span>⬆️</span>
-              <span>.. (Parent Directory)</span>
+              <span>↩</span>
+              <span class="pifiles-name-text">..</span>
             </div>
           </td>
         </tr>
@@ -867,7 +1008,7 @@
       html += `
         <tr>
           <td colspan="5" style="padding:24px;text-align:center;color:#64748b;">
-            ${state.remoteLoading ? 'Loading remote Raspberry Pi SFTP directory...' : 'Remote directory is empty (drop Windows files here to upload)'}
+            ${state.remoteLoading ? 'Loading remote directory...' : 'Empty directory'}
           </td>
         </tr>
       `;
@@ -877,7 +1018,7 @@
     items.forEach((item, idx) => {
       const isSelected = state.selectedRemote.has(item.path);
       const perms = item.permissions || (item.isDirectory ? 'drwxr-xr-x' : '-rw-r--r--');
-      const octal = item.octalMode || (item.isDirectory ? '0755' : '0644');
+      const octal = String(item.octalMode || (item.isDirectory ? '0755' : '0644')).replace(/^0/, '');
       html += `
         <tr
           class="pifiles-row ${isSelected ? 'selected' : ''}"
@@ -890,23 +1031,22 @@
           <td>
             <div class="pifiles-name-cell ${item.isDirectory ? 'is-dir' : ''}">
               <span>${escapeHtml(getFileIcon(item))}</span>
-              <span>${escapeHtml(item.name)}</span>
+              <span class="pifiles-name-text" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
             </div>
           </td>
-          <td style="font-family:monospace;font-size:11px;color:#38bdf8;" title="Click Chmod to modify permissions">
-            ${escapeHtml(perms)} <span style="color:#64748b;">(${escapeHtml(octal)})</span>
+          <td>
+            <button type="button" class="pifiles-mode-pill pifiles-remote-chmod-one" data-idx="${idx}" title="${escapeHtml(perms)} — Click to change permissions">${escapeHtml(octal)}</button>
           </td>
           <td style="color:#94a3b8;font-family:monospace;font-size:11px;">${escapeHtml(formatBytes(item.size, item.isDirectory))}</td>
           <td style="color:#64748b;font-size:11px;">${escapeHtml(formatDate(item.modifiedMs))}</td>
           <td style="text-align:right;">
-            <div style="display:inline-flex;gap:3px;">
+            <div style="display:inline-flex;gap:3px;justify-content:flex-end;">
               ${
                 !item.isDirectory
-                  ? `<button type="button" class="pifiles-btn pifiles-remote-edit-one" data-path="${escapeHtml(item.path)}" title="Edit file in built-in code editor">Edit</button>`
+                  ? `<button type="button" class="pifiles-btn pifiles-btn-icon pifiles-remote-edit-one" data-path="${escapeHtml(item.path)}" title="Edit file">✎</button>`
                   : ''
               }
-              <button type="button" class="pifiles-btn pifiles-remote-chmod-one" data-idx="${idx}" title="Change permissions (chmod)">Chmod</button>
-              <button type="button" class="pifiles-btn pifiles-remote-dl-one" data-path="${escapeHtml(item.path)}" data-isdir="${item.isDirectory ? '1' : '0'}" title="Download to local Windows folder">&larr;</button>
+              <button type="button" class="pifiles-btn pifiles-btn-icon pifiles-remote-dl-one" data-path="${escapeHtml(item.path)}" data-isdir="${item.isDirectory ? '1' : '0'}" title="Download to local">↓</button>
             </div>
           </td>
         </tr>
@@ -920,11 +1060,6 @@
     if (!state.mountContainer) return;
     const pathInput = state.mountContainer.querySelector('#pifiles-local-path-input');
     if (pathInput) pathInput.value = state.localPath;
-    const crumbs = state.mountContainer.querySelector('#pifiles-local-crumbs');
-    if (crumbs) {
-      crumbs.innerHTML = renderLocalBreadcrumbsHtml();
-      bindBreadcrumbEvents(state.mountContainer);
-    }
     const tbody = state.mountContainer.querySelector('#pifiles-local-tbody');
     if (tbody) {
       tbody.innerHTML = renderLocalRowsHtml();
@@ -936,44 +1071,23 @@
     if (!state.mountContainer) return;
     const pathInput = state.mountContainer.querySelector('#pifiles-remote-path-input');
     if (pathInput) pathInput.value = state.remotePath;
-    const crumbs = state.mountContainer.querySelector('#pifiles-remote-crumbs');
-    if (crumbs) {
-      crumbs.innerHTML = renderRemoteBreadcrumbsHtml();
-      bindBreadcrumbEvents(state.mountContainer);
+    const jumpSel = state.mountContainer.querySelector('#pifiles-remote-jump-select');
+    if (jumpSel) {
+      jumpSel.innerHTML = renderRemoteJumpOptionsHtml();
     }
     const tbody = state.mountContainer.querySelector('#pifiles-remote-tbody');
     if (tbody) {
       tbody.innerHTML = renderRemoteRowsHtml();
       bindRemoteTableEvents(tbody);
     }
-    state.mountContainer.querySelectorAll('[data-remote-bookmark]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-remote-bookmark') === state.remotePath);
-    });
   }
 
   function renderPaneHeadersOnly() {
     if (!state.mountContainer) return;
-    const bar = state.mountContainer.querySelector('#pifiles-local-shortcuts-bar');
-    if (!bar) return;
-    bar.innerHTML = `
-      ${(state.localDrives || [])
-        .map(
-          (d) =>
-            `<button type="button" class="pifiles-pill" data-local-jump="${escapeHtml(d)}">💽 ${escapeHtml(d)}</button>`
-        )
-        .join('')}
-      ${(state.localShortcuts || [])
-        .map(
-          (s) =>
-            `<button type="button" class="pifiles-pill" data-local-jump="${escapeHtml(s.path)}">${escapeHtml(s.name)}</button>`
-        )
-        .join('')}
-    `;
-    bar.querySelectorAll('[data-local-jump]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        loadLocalDir(btn.getAttribute('data-local-jump'));
-      });
-    });
+    const jumpSel = state.mountContainer.querySelector('#pifiles-local-jump-select');
+    if (jumpSel) {
+      jumpSel.innerHTML = renderLocalJumpOptionsHtml();
+    }
   }
 
   function updateBridgeCounts() {
@@ -982,52 +1096,43 @@
     const dlCount = state.mountContainer.querySelector('#pifiles-download-count');
     if (upCount) {
       upCount.textContent =
-        state.selectedLocal.size > 0 ? `(${state.selectedLocal.size} selected)` : '(Select or Drag)';
+        state.selectedLocal.size > 0 ? `${state.selectedLocal.size} selected` : 'Selected';
     }
     if (dlCount) {
       dlCount.textContent =
-        state.selectedRemote.size > 0 ? `(${state.selectedRemote.size} selected)` : '(Select or Drag)';
+        state.selectedRemote.size > 0 ? `${state.selectedRemote.size} selected` : 'Selected';
     }
   }
 
   function render() {
     const container = state.mountContainer;
     if (!container) return;
+    const activeSess = window.PiApp?.state?.activeSession;
+    const remoteTitle = activeSess ? `${activeSess.host}` : 'Remote SFTP';
 
     container.innerHTML = `
       <div class="pifiles-root">
-        <!-- LEFT PANE: Local Windows Explorer -->
+        <!-- LEFT PANE: Local Windows -->
         <div class="pifiles-pane" id="pifiles-local-pane">
           <div class="pifiles-pane-header">
             <div class="pifiles-pane-titlebar">
-              <div class="pifiles-pane-title">
-                <span>💻 Local Windows Explorer</span>
+              <div class="pifiles-pane-title" title="Local Windows">
+                <span>💻 Local Windows</span>
               </div>
-              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                <button type="button" class="pifiles-btn" id="pifiles-local-mkdir-btn" title="Create New Local Folder">+ Folder</button>
-                <button type="button" class="pifiles-btn" id="pifiles-local-rename-btn" title="Rename selected local item">Rename</button>
-                <button type="button" class="pifiles-btn" id="pifiles-local-delete-btn" title="Delete selected local items">Delete</button>
-                <button type="button" class="pifiles-btn" id="pifiles-local-reveal-btn" title="Reveal in Windows File Explorer">Explorer</button>
-                <button type="button" class="pifiles-btn" id="pifiles-local-refresh-btn" title="Refresh local directory">&#8635;</button>
+              <div class="pifiles-toolbar-group">
+                <button type="button" class="pifiles-btn" id="pifiles-local-mkdir-btn" title="New local folder">+ Folder</button>
+                <button type="button" class="pifiles-btn" id="pifiles-local-rename-btn" title="Rename selected">Rename</button>
+                <button type="button" class="pifiles-btn" id="pifiles-local-delete-btn" title="Delete selected">Delete</button>
+                <button type="button" class="pifiles-btn" id="pifiles-local-reveal-btn" title="Open in Windows Explorer">Explorer</button>
+                <button type="button" class="pifiles-btn pifiles-btn-icon" id="pifiles-local-refresh-btn" title="Refresh">&#8635;</button>
               </div>
-            </div>
-
-            <div class="pifiles-shortcuts-bar" id="pifiles-local-shortcuts-bar">
-              ${(state.localDrives || [])
-                .map(
-                  (d) =>
-                    `<button type="button" class="pifiles-pill" data-local-jump="${escapeHtml(d)}">💽 ${escapeHtml(d)}</button>`
-                )
-                .join('')}
-              ${(state.localShortcuts || [])
-                .map(
-                  (s) =>
-                    `<button type="button" class="pifiles-pill" data-local-jump="${escapeHtml(s.path)}">${escapeHtml(s.name)}</button>`
-                )
-                .join('')}
             </div>
 
             <div class="pifiles-path-row">
+              <select class="pifiles-jump-select" id="pifiles-local-jump-select" aria-label="Local quick jump">
+                ${renderLocalJumpOptionsHtml()}
+              </select>
+              <button type="button" class="pifiles-btn pifiles-btn-icon" id="pifiles-local-up-btn" title="Up one folder">↑</button>
               <input
                 type="text"
                 id="pifiles-local-path-input"
@@ -1040,23 +1145,25 @@
                 id="pifiles-local-filter"
                 class="pifiles-search-input"
                 value="${escapeHtml(state.localFilter)}"
-                placeholder="Filter local..."
+                placeholder="Filter..."
               />
-            </div>
-
-            <div class="pifiles-breadcrumbs" id="pifiles-local-crumbs">
-              ${renderLocalBreadcrumbsHtml()}
             </div>
           </div>
 
           <div class="pifiles-table-wrap">
             <table class="pifiles-table">
+              <colgroup>
+                <col />
+                <col style="width:68px;" />
+                <col style="width:102px;" />
+                <col style="width:44px;" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Name</th>
                   <th>Size</th>
                   <th>Modified</th>
-                  <th style="text-align:right;">Transfer</th>
+                  <th style="text-align:right;">Up</th>
                 </tr>
               </thead>
               <tbody id="pifiles-local-tbody">
@@ -1068,85 +1175,75 @@
 
         <!-- CENTER ACTION BRIDGE -->
         <div class="pifiles-bridge">
-          <div style="font-size:10.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.05em;">
-            SFTP Bridge
+          <div class="pifiles-bridge-title" style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">
+            Transfer
           </div>
-          <button type="button" class="pifiles-bridge-btn upload" id="pifiles-bridge-upload-btn">
-            <span>Upload Selected &rarr;</span>
-            <span id="pifiles-upload-count" style="font-size:10px;font-weight:500;opacity:0.85;">(Select or Drag)</span>
+          <button type="button" class="pifiles-bridge-btn upload" id="pifiles-bridge-upload-btn" title="Upload selected local files to remote">
+            <span>Upload &rarr;</span>
+            <span id="pifiles-upload-count" style="font-size:10px;font-weight:500;opacity:0.85;">Selected</span>
           </button>
-          <button type="button" class="pifiles-bridge-btn download" id="pifiles-bridge-download-btn">
-            <span>&larr; Download Selected</span>
-            <span id="pifiles-download-count" style="font-size:10px;font-weight:500;opacity:0.85;">(Select or Drag)</span>
+          <button type="button" class="pifiles-bridge-btn download" id="pifiles-bridge-download-btn" title="Download selected remote files to local">
+            <span>&larr; Download</span>
+            <span id="pifiles-download-count" style="font-size:10px;font-weight:500;opacity:0.85;">Selected</span>
           </button>
-          <button type="button" class="pifiles-btn" id="pifiles-bridge-sync-btn" style="width:100%;margin-top:2px;">
-            &#8635; Refresh Both
+          <button type="button" class="pifiles-btn pifiles-bridge-sync" id="pifiles-bridge-sync-btn" style="width:100%;margin-top:2px;" title="Refresh both panes">
+            &#8635; Sync
           </button>
-          <div style="font-size:10px;color:#64748b;line-height:1.35;margin-top:2px;">
-            Drag files/folders across panes or straight from Windows Explorer!
-          </div>
         </div>
 
-        <!-- RIGHT PANE: Remote Raspberry Pi (SFTP) -->
+        <!-- RIGHT PANE: Remote Host (SFTP) -->
         <div class="pifiles-pane" id="pifiles-remote-pane">
           <div class="pifiles-pane-header">
             <div class="pifiles-pane-titlebar">
-              <div class="pifiles-pane-title">
-                <span>🍓 Remote Raspberry Pi (SFTP)</span>
+              <div class="pifiles-pane-title" title="${escapeHtml(remoteTitle)}">
+                <span>📡 ${escapeHtml(remoteTitle)}</span>
               </div>
-              <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
-                <button type="button" class="pifiles-btn" id="pifiles-remote-mkdir-btn" title="Create New Remote Directory">+ Folder</button>
-                <button type="button" class="pifiles-btn" id="pifiles-remote-newfile-btn" title="Create & Edit New Remote File">+ File</button>
-                <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-remote-upload-btn" title="Upload files from Windows">+ Upload</button>
+              <div class="pifiles-toolbar-group">
+                <button type="button" class="pifiles-btn" id="pifiles-remote-mkdir-btn" title="New remote folder">+ Folder</button>
+                <button type="button" class="pifiles-btn" id="pifiles-remote-newfile-btn" title="New remote file">+ File</button>
+                <button type="button" class="pifiles-btn" id="pifiles-remote-rename-btn" title="Rename selected">Rename</button>
+                <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-remote-upload-btn" title="Upload from computer">+ Upload</button>
                 <input type="file" id="pifiles-hidden-file-input" multiple style="display:none;" />
-                <button type="button" class="pifiles-btn" id="pifiles-remote-chmod-btn" title="Permissions Matrix (chmod)">Chmod</button>
-                <button type="button" class="pifiles-btn" id="pifiles-remote-delete-btn" title="Delete selected remote items">Delete</button>
-                <button type="button" class="pifiles-btn" id="pifiles-remote-refresh-btn" title="Refresh remote Pi directory">&#8635;</button>
+                <button type="button" class="pifiles-btn" id="pifiles-remote-delete-btn" title="Delete selected">Delete</button>
+                <button type="button" class="pifiles-btn pifiles-btn-icon" id="pifiles-remote-refresh-btn" title="Refresh">&#8635;</button>
               </div>
-            </div>
-
-            <div class="pifiles-shortcuts-bar">
-              ${REMOTE_BOOKMARKS.map(
-                (b) => `
-                <button
-                  type="button"
-                  class="pifiles-pill ${state.remotePath === b.path ? 'active' : ''}"
-                  data-remote-bookmark="${escapeHtml(b.path)}"
-                >
-                  ${escapeHtml(b.label)}
-                </button>
-              `
-              ).join('')}
             </div>
 
             <div class="pifiles-path-row">
+              <select class="pifiles-jump-select" id="pifiles-remote-jump-select" aria-label="Remote bookmarks">
+                ${renderRemoteJumpOptionsHtml()}
+              </select>
+              <button type="button" class="pifiles-btn pifiles-btn-icon" id="pifiles-remote-up-btn" title="Up one directory">↑</button>
               <input
                 type="text"
                 id="pifiles-remote-path-input"
                 class="pifiles-path-input"
                 value="${escapeHtml(state.remotePath)}"
-                placeholder="/home/pi/..."
+                placeholder="/home/..."
               />
               <input
                 type="text"
                 id="pifiles-remote-filter"
                 class="pifiles-search-input"
                 value="${escapeHtml(state.remoteFilter)}"
-                placeholder="Filter remote..."
+                placeholder="Filter..."
               />
-            </div>
-
-            <div class="pifiles-breadcrumbs" id="pifiles-remote-crumbs">
-              ${renderRemoteBreadcrumbsHtml()}
             </div>
           </div>
 
           <div class="pifiles-table-wrap">
             <table class="pifiles-table">
+              <colgroup>
+                <col />
+                <col style="width:54px;" />
+                <col style="width:68px;" />
+                <col style="width:102px;" />
+                <col style="width:72px;" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>Permissions</th>
+                  <th>Mode</th>
                   <th>Size</th>
                   <th>Modified</th>
                   <th style="text-align:right;">Actions</th>
@@ -1162,7 +1259,6 @@
     `;
 
     bindPaneEvents(container);
-    bindBreadcrumbEvents(container);
     const localTbody = container.querySelector('#pifiles-local-tbody');
     if (localTbody) bindLocalTableEvents(localTbody);
     const remoteTbody = container.querySelector('#pifiles-remote-tbody');
@@ -1170,25 +1266,46 @@
     updateBridgeCounts();
   }
 
-  function bindBreadcrumbEvents(container) {
-    container.querySelectorAll('[data-local-crumb]').forEach((el) => {
-      el.onclick = () => loadLocalDir(el.getAttribute('data-local-crumb'));
-    });
-    container.querySelectorAll('[data-remote-crumb]').forEach((el) => {
-      el.onclick = () => loadRemoteDir(el.getAttribute('data-remote-crumb'));
-    });
-  }
-
   function bindPaneEvents(container) {
-    // Local shortcuts
-    container.querySelectorAll('[data-local-jump]').forEach((btn) => {
-      btn.addEventListener('click', () => loadLocalDir(btn.getAttribute('data-local-jump')));
-    });
+    // Quick-jump dropdowns & Up buttons
+    const localJumpSel = container.querySelector('#pifiles-local-jump-select');
+    if (localJumpSel) {
+      localJumpSel.addEventListener('change', () => {
+        const val = localJumpSel.value;
+        if (val) {
+          loadLocalDir(val);
+          localJumpSel.value = '';
+        }
+      });
+    }
 
-    // Remote bookmarks
-    container.querySelectorAll('[data-remote-bookmark]').forEach((btn) => {
-      btn.addEventListener('click', () => loadRemoteDir(btn.getAttribute('data-remote-bookmark')));
-    });
+    const remoteJumpSel = container.querySelector('#pifiles-remote-jump-select');
+    if (remoteJumpSel) {
+      remoteJumpSel.addEventListener('change', () => {
+        const val = remoteJumpSel.value;
+        if (val) {
+          loadRemoteDir(val);
+        }
+      });
+    }
+
+    const localUpBtn = container.querySelector('#pifiles-local-up-btn');
+    if (localUpBtn) {
+      localUpBtn.onclick = () => {
+        if (state.localParentPath && state.localParentPath !== state.localPath) {
+          loadLocalDir(state.localParentPath);
+        }
+      };
+    }
+
+    const remoteUpBtn = container.querySelector('#pifiles-remote-up-btn');
+    if (remoteUpBtn) {
+      remoteUpBtn.onclick = () => {
+        if (state.remoteParentPath && state.remotePath !== '/') {
+          loadRemoteDir(state.remoteParentPath);
+        }
+      };
+    }
 
     // Path inputs
     const localPathInput = container.querySelector('#pifiles-local-path-input');
@@ -1278,21 +1395,27 @@
 
     const localDeleteBtn = container.querySelector('#pifiles-local-delete-btn');
     if (localDeleteBtn) {
-      localDeleteBtn.onclick = async () => {
+      localDeleteBtn.onclick = () => {
         const targets = Array.from(state.selectedLocal);
         if (targets.length === 0) {
           toast('Select local file(s) to delete', 'info');
           return;
         }
-        try {
-          for (const p of targets) {
-            await apiCall('/api/fs/local/delete', { method: 'POST', body: { path: p } });
+        const preview = targets.length === 1
+          ? targets[0].split(/[\\/]/).pop()
+          : `${targets.length} local items`;
+        openConfirmModal({
+          title: 'Delete Local Item(s)',
+          message: `Permanently delete "${preview}" from Windows? This action cannot be undone.`,
+          confirmLabel: 'Delete Permanently',
+          onConfirm: async () => {
+            for (const p of targets) {
+              await apiCall('/api/fs/local/delete', { method: 'POST', body: { path: p } });
+            }
+            toast(`Deleted ${targets.length} local item(s)`, 'info');
+            await loadLocalDir(state.localPath);
           }
-          toast(`Deleted ${targets.length} local item(s)`, 'info');
-          await loadLocalDir(state.localPath);
-        } catch (err) {
-          toast(`Delete failed: ${err.message}`, 'error');
-        }
+        });
       };
     }
 
@@ -1300,11 +1423,7 @@
     if (localRevealBtn) {
       localRevealBtn.onclick = () => {
         const target = Array.from(state.selectedLocal)[0] || state.localPath;
-        if (window.piDesktop && typeof window.piDesktop.revealInExplorer === 'function') {
-          window.piDesktop.revealInExplorer(target);
-        } else {
-          toast(`Local path: ${target}`, 'info');
-        }
+        revealLocalPath(target);
       };
     }
 
@@ -1332,11 +1451,20 @@
     if (bridgeSyncBtn) bridgeSyncBtn.onclick = refreshBoth;
 
     // Remote toolbar buttons
+    const requireSession = () => {
+      if (!getSessionId()) {
+        toast('Connect to a device first', 'warning');
+        return false;
+      }
+      return true;
+    };
+
     const remoteMkdirBtn = container.querySelector('#pifiles-remote-mkdir-btn');
     if (remoteMkdirBtn) {
       remoteMkdirBtn.onclick = () => {
+        if (!requireSession()) return;
         openPromptModal({
-          title: 'Create Remote Pi Directory',
+          title: 'Create Remote Directory',
           label: `New directory inside ${state.remotePath}:`,
           defaultValue: 'new_folder',
           onSubmit: async (dirName) => {
@@ -1356,8 +1484,9 @@
     const remoteNewFileBtn = container.querySelector('#pifiles-remote-newfile-btn');
     if (remoteNewFileBtn) {
       remoteNewFileBtn.onclick = () => {
+        if (!requireSession()) return;
         openPromptModal({
-          title: 'Create New Remote File',
+          title: 'Create Remote File',
           label: `File name inside ${state.remotePath}:`,
           defaultValue: 'script.py',
           onSubmit: async (fileName) => {
@@ -1369,10 +1498,39 @@
       };
     }
 
+    const remoteRenameBtn = container.querySelector('#pifiles-remote-rename-btn');
+    if (remoteRenameBtn) {
+      remoteRenameBtn.onclick = () => {
+        if (!requireSession()) return;
+        const first = Array.from(state.selectedRemote)[0];
+        if (!first) {
+          toast('Select a remote file or folder to rename', 'info');
+          return;
+        }
+        const oldName = first.split('/').filter(Boolean).pop() || '';
+        openPromptModal({
+          title: 'Rename Remote Item',
+          label: `Rename "${oldName}" to:`,
+          defaultValue: oldName,
+          onSubmit: async (newName) => {
+            if (!newName || newName === oldName) return;
+            const newPath = joinRemotePath(state.remotePath, newName);
+            await apiCall('/api/fs/remote/rename', {
+              method: 'POST',
+              body: { sessionId: getSessionId(), oldPath: first, newPath }
+            });
+            toast(`Renamed remote item to ${newName}`, 'success');
+            await loadRemoteDir(state.remotePath);
+          }
+        });
+      };
+    }
+
     const remoteUploadBtn = container.querySelector('#pifiles-remote-upload-btn');
     const hiddenFileInput = container.querySelector('#pifiles-hidden-file-input');
     if (remoteUploadBtn) {
       remoteUploadBtn.onclick = async () => {
+        if (!requireSession()) return;
         if (window.piDesktop && typeof window.piDesktop.pickFiles === 'function') {
           try {
             const picked = await window.piDesktop.pickFiles();
@@ -1398,39 +1556,34 @@
       };
     }
 
-    const remoteChmodBtn = container.querySelector('#pifiles-remote-chmod-btn');
-    if (remoteChmodBtn) {
-      remoteChmodBtn.onclick = () => {
-        const firstPath = Array.from(state.selectedRemote)[0];
-        const item = state.remoteItems.find((it) => it.path === firstPath) || state.remoteItems[0];
-        if (!item) {
-          toast('Select a remote file or directory first', 'info');
-          return;
-        }
-        openChmodModal(item);
-      };
-    }
-
     const remoteDeleteBtn = container.querySelector('#pifiles-remote-delete-btn');
     if (remoteDeleteBtn) {
-      remoteDeleteBtn.onclick = async () => {
+      remoteDeleteBtn.onclick = () => {
+        if (!requireSession()) return;
         const targets = Array.from(state.selectedRemote);
         if (targets.length === 0) {
           toast('Select remote item(s) to delete', 'info');
           return;
         }
-        try {
-          for (const p of targets) {
-            await apiCall('/api/fs/remote/delete', {
-              method: 'POST',
-              body: { sessionId: getSessionId(), path: p }
-            });
+        const preview = targets.length === 1
+          ? targets[0].split('/').filter(Boolean).pop() || targets[0]
+          : `${targets.length} remote items`;
+        openConfirmModal({
+          title: 'Delete Remote Item(s)',
+          message: `Permanently delete "${preview}" on the remote host? This action cannot be undone.`,
+          confirmLabel: 'Delete Remote',
+          onConfirm: async () => {
+            for (const p of targets) {
+              const matched = state.remoteItems.find((it) => it.path === p);
+              await apiCall('/api/fs/remote/delete', {
+                method: 'POST',
+                body: { sessionId: getSessionId(), path: p, isDirectory: Boolean(matched?.isDirectory) }
+              });
+            }
+            toast(`Deleted ${targets.length} remote item(s)`, 'info');
+            await loadRemoteDir(state.remotePath);
           }
-          toast(`Deleted ${targets.length} remote item(s)`, 'info');
-          await loadRemoteDir(state.remotePath);
-        } catch (err) {
-          toast(`Remote delete failed: ${err.message}`, 'error');
-        }
+        });
       };
     }
 
@@ -1551,8 +1704,8 @@
         if (e.target.closest('button')) return;
         if (isDir) {
           loadLocalDir(itemPath);
-        } else if (window.piDesktop && typeof window.piDesktop.openPath === 'function') {
-          window.piDesktop.openPath(itemPath);
+        } else {
+          openLocalEditor(itemPath);
         }
       });
 
@@ -1717,7 +1870,7 @@
 
   function renderModals() {
     let host = document.getElementById('pifiles-modals-host');
-    if (!state.editorModal && !state.chmodModal && !state.promptModal) {
+    if (!state.editorModal && !state.chmodModal && !state.promptModal && !state.confirmModal) {
       if (host) host.remove();
       return;
     }
@@ -1727,29 +1880,38 @@
       document.body.appendChild(host);
     }
 
-    // 1. Remote File Code / Config Editor Modal
+    // 1. Local or Remote Code / Config Editor Modal
     if (state.editorModal) {
       const m = state.editorModal;
+      const isLocal = m.scope === 'local';
       host.innerHTML = `
         <div class="pifiles-modal-backdrop" id="pifiles-editor-backdrop">
           <div class="pifiles-modal">
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;border-bottom:1px solid #1e293b;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-weight:700;font-size:13.5px;color:#ffffff;">Remote Code & Config Editor</span>
-                <code style="background:#060911;padding:3px 8px;border-radius:4px;color:#38bdf8;font-size:12px;">${escapeHtml(m.path)}</code>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;border-bottom:1px solid #1e293b;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span style="font-weight:700;font-size:13.5px;color:#ffffff;white-space:nowrap;">${isLocal ? 'Local File Editor' : 'Remote Code & Config Editor'}</span>
+                <code style="background:#060911;padding:3px 8px;border-radius:4px;color:#38bdf8;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(m.path)}">${escapeHtml(m.path)}</code>
               </div>
               <button type="button" class="pifiles-btn" id="pifiles-editor-close">&times; Close</button>
             </div>
             <textarea class="pifiles-code-textarea" id="pifiles-editor-textarea" spellcheck="false">${escapeHtml(m.content)}</textarea>
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;">
-              <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:#cbd5e1;cursor:pointer;">
-                <input type="checkbox" id="pifiles-editor-sudo" ${m.sudo ? 'checked' : ''} />
-                <span>Save with <code>sudo</code> (Recommended for <code>/boot/firmware/config.txt</code> &amp; <code>/etc/*</code>)</span>
-              </label>
-              <div style="display:flex;gap:8px;">
-                <button type="button" class="pifiles-btn" id="pifiles-editor-download-raw">Download Copy</button>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;gap:10px;flex-wrap:wrap;">
+              ${
+                isLocal
+                  ? `<span style="font-size:11.5px;color:#94a3b8;">Editing local Windows file directly on disk.</span>`
+                  : `<label style="display:flex;align-items:center;gap:7px;font-size:12px;color:#cbd5e1;cursor:pointer;">
+                      <input type="checkbox" id="pifiles-editor-sudo" ${m.sudo ? 'checked' : ''} />
+                      <span>Save with <code>sudo</code> (for <code>/boot/*</code> &amp; <code>/etc/*</code>)</span>
+                    </label>`
+              }
+              <div style="display:flex;gap:8px;margin-left:auto;">
+                ${
+                  isLocal
+                    ? `<button type="button" class="pifiles-btn" id="pifiles-editor-reveal">Explorer</button>`
+                    : `<button type="button" class="pifiles-btn" id="pifiles-editor-download-raw">Download Copy</button>`
+                }
                 <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-editor-save">
-                  ${m.saving ? 'Saving...' : 'Save to Raspberry Pi'}
+                  ${m.saving ? 'Saving...' : isLocal ? 'Save File' : 'Save to Remote'}
                 </button>
               </div>
             </div>
@@ -1759,30 +1921,44 @@
 
       const textarea = host.querySelector('#pifiles-editor-textarea');
       const sudoCb = host.querySelector('#pifiles-editor-sudo');
-      host.querySelector('#pifiles-editor-close').onclick = () => {
+      const closeEditor = () => {
         state.editorModal = null;
         renderModals();
       };
-      host.querySelector('#pifiles-editor-download-raw').onclick = () => {
-        downloadRemoteFileInBrowser(m.path);
+      host.querySelector('#pifiles-editor-backdrop').onclick = (e) => {
+        if (e.target.id === 'pifiles-editor-backdrop') closeEditor();
       };
+      host.querySelector('#pifiles-editor-close').onclick = closeEditor;
+      const dlBtn = host.querySelector('#pifiles-editor-download-raw');
+      if (dlBtn) dlBtn.onclick = () => downloadRemoteFileInBrowser(m.path);
+      const revBtn = host.querySelector('#pifiles-editor-reveal');
+      if (revBtn) revBtn.onclick = () => revealLocalPath(m.path);
       host.querySelector('#pifiles-editor-save').onclick = async () => {
         const newContent = textarea ? textarea.value : m.content;
-        const useSudo = sudoCb ? sudoCb.checked : m.sudo;
         try {
-          await apiCall('/api/fs/remote/write', {
-            method: 'POST',
-            body: {
-              sessionId: getSessionId(),
-              path: m.path,
-              content: newContent,
-              sudo: useSudo
-            }
-          });
-          toast(`Saved remote file ${m.path}`, 'success');
-          state.editorModal = null;
-          renderModals();
-          await loadRemoteDir(state.remotePath);
+          if (isLocal) {
+            await apiCall('/api/fs/local/write', {
+              method: 'POST',
+              body: { path: m.path, content: newContent }
+            });
+            toast(`Saved local file ${m.path.split(/[\\/]/).pop()}`, 'success');
+            closeEditor();
+            await loadLocalDir(state.localPath);
+          } else {
+            const useSudo = sudoCb ? sudoCb.checked : m.sudo;
+            await apiCall('/api/fs/remote/write', {
+              method: 'POST',
+              body: {
+                sessionId: getSessionId(),
+                path: m.path,
+                content: newContent,
+                sudo: useSudo
+              }
+            });
+            toast(`Saved remote file ${m.path}`, 'success');
+            closeEditor();
+            await loadRemoteDir(state.remotePath);
+          }
         } catch (err) {
           toast(`Failed to save file: ${err.message}`, 'error');
         }
@@ -1884,6 +2060,9 @@
         state.chmodModal = null;
         renderModals();
       };
+      host.querySelector('#pifiles-chmod-backdrop').onclick = (e) => {
+        if (e.target.id === 'pifiles-chmod-backdrop') closeFn();
+      };
       host.querySelector('#pifiles-chmod-close').onclick = closeFn;
       host.querySelector('#pifiles-chmod-cancel').onclick = closeFn;
       host.querySelector('#pifiles-chmod-apply').onclick = async () => {
@@ -1906,11 +2085,54 @@
       return;
     }
 
-    // 3. Generic Prompt Modal (New Folder / Rename / New File)
+    // 3. Confirmation Modal (Safe Delete)
+    if (state.confirmModal) {
+      const c = state.confirmModal;
+      host.innerHTML = `
+        <div class="pifiles-modal-backdrop" id="pifiles-confirm-backdrop">
+          <div class="pifiles-modal" style="width:min(420px,95vw);">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;border-bottom:1px solid #1e293b;">
+              <span style="font-weight:700;font-size:13px;color:#ffffff;">${escapeHtml(c.title)}</span>
+              <button type="button" class="pifiles-btn" id="pifiles-confirm-close">&times;</button>
+            </div>
+            <div style="padding:14px;display:flex;flex-direction:column;gap:14px;">
+              <div style="font-size:12.5px;color:#cbd5e1;line-height:1.5;">${escapeHtml(c.message)}</div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;">
+                <button type="button" class="pifiles-btn" id="pifiles-confirm-cancel">Cancel</button>
+                <button type="button" class="pifiles-btn pifiles-btn-crimson" id="pifiles-confirm-ok">${escapeHtml(c.confirmLabel || 'Delete')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      const closeConfirm = () => {
+        state.confirmModal = null;
+        renderModals();
+      };
+      host.querySelector('#pifiles-confirm-backdrop').onclick = (e) => {
+        if (e.target.id === 'pifiles-confirm-backdrop') closeConfirm();
+      };
+      host.querySelector('#pifiles-confirm-close').onclick = closeConfirm;
+      host.querySelector('#pifiles-confirm-cancel').onclick = closeConfirm;
+      host.querySelector('#pifiles-confirm-ok').onclick = async () => {
+        const fn = c.onConfirm;
+        closeConfirm();
+        if (fn) {
+          try {
+            await fn();
+          } catch (err) {
+            toast(`Delete failed: ${err.message}`, 'error');
+          }
+        }
+      };
+      return;
+    }
+
+    // 4. Generic Prompt Modal (New Folder / Rename / New File)
     if (state.promptModal) {
       const p = state.promptModal;
       host.innerHTML = `
-        <div class="pifiles-modal-backdrop">
+        <div class="pifiles-modal-backdrop" id="pifiles-prompt-backdrop">
           <div class="pifiles-modal" style="width:min(420px,95vw);">
             <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#0b111e;border-bottom:1px solid #1e293b;">
               <span style="font-weight:700;font-size:13px;color:#ffffff;">${escapeHtml(p.title)}</span>
@@ -1935,6 +2157,9 @@
       const closePrompt = () => {
         state.promptModal = null;
         renderModals();
+      };
+      host.querySelector('#pifiles-prompt-backdrop').onclick = (e) => {
+        if (e.target.id === 'pifiles-prompt-backdrop') closePrompt();
       };
       host.querySelector('#pifiles-prompt-close').onclick = closePrompt;
       host.querySelector('#pifiles-prompt-cancel').onclick = closePrompt;
@@ -1961,18 +2186,28 @@
 
     loadLocalDrives();
     loadLocalDir('');
-    loadRemoteDir('/home/pi');
+    if (getSessionId()) {
+      const sess = window.PiApp?.state?.activeSession;
+      const defaultPath = (sess && sess.defaultRemotePath) || '/home/pi';
+      state.remotePath = defaultPath;
+      loadRemoteDir(defaultPath);
+    }
 
-    // Watch session changes so remote SFTP directory reloads automatically
-    setInterval(() => {
-      const current = getSessionId();
-      if (state.lastSessionId && state.lastSessionId !== current) {
-        state.lastSessionId = current;
-        loadRemoteDir(state.remotePath || '/home/pi');
+    window.addEventListener('pipulse:session-changed', (e) => {
+      const sess = e && e.detail;
+      const current = (sess && (sess.sessionId || sess.id)) || '';
+      state.lastSessionId = current || null;
+      if (!current) {
+        state.remoteItems = [];
+        state.selectedRemote.clear();
+        render();
       } else {
-        state.lastSessionId = current;
+        const nextRemotePath = sess?.defaultRemotePath || (sess?.username === 'root' ? '/root' : `/home/${sess?.username || 'pi'}`);
+        state.remotePath = nextRemotePath;
+        render();
+        loadRemoteDir(nextRemotePath);
       }
-    }, 600);
+    });
 
     const defaultMount =
       document.getElementById('workspace-files-mount') ||
@@ -1988,6 +2223,9 @@
       typeof containerEl === 'string' ? document.querySelector(containerEl) : containerEl;
     if (!resolved) return;
 
+    if (state.mountContainer && state.mountContainer !== resolved) {
+      state.mountContainer.innerHTML = '';
+    }
     state.mountContainer = resolved;
     state.mountMode = mode || (resolved.id === 'files-full-mount' ? 'full' : 'compact');
     render();
@@ -1998,6 +2236,7 @@
     mount,
     refreshBoth,
     openRemoteEditor,
+    openLocalEditor,
     openChmodModal
   };
 })();

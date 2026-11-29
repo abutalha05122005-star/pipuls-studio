@@ -2,6 +2,41 @@
 
 All notable changes to **PiPulse Studio** are documented in this file.
 
+## [2.0.0] - 2026-11-29 — Final Polished Release (Zero-Bloat Desktop + Standalone Android)
+
+### Fixed & Upgraded (Backend & SSH Reliability)
+- **Persistent SFTP Channel & SSH Concurrency Guard (`src/backend/ssh-manager.js`)**:
+  - Replaced per-operation SFTP session setup with a persistent cached SFTP channel per real SSH session (with automatic recovery on close/error).
+  - Added per-session SSH exec concurrency semaphore (`MAX_CONCURRENT_EXECS = 4`) to prevent exhausting OpenSSH's `MaxSessions=10`.
+  - Added password-assisted `sudo` fallback (`execSudoCommand`) for non-passwordless Raspberry Pi / Ubuntu / Kali users across GPIO, services, process kill, `raspi-config`, Tailscale SSH, and `sudo` remote file edits (kept strictly in-memory, never serialized, wiped on disconnect).
+  - Fixed real-SSH `$HOME` detection on connect so custom usernames (e.g., `talha`) automatically resolve their true home directory.
+- **Accurate Real-Hardware Telemetry & System Parsers (`src/backend/pi-ops.js`, `src/backend/server.js`)**:
+  - Real per-core CPU delta sampling (`/proc/stat`), live per-interface `rxKbps`/`txKbps` (`/proc/net/dev`), hwmon/Pi 5 PWM fan RPM (`null` when absent instead of fake `0`), and `wlan0` Wi-Fi signal `dBm`.
+  - Fixed `ps` process parsing for commands with spaces, filtered phantom `not-found` systemd units, and fixed listening socket address formatting (`localAddress:port` instead of `0.0.0.0`).
+  - Added loopback-only `POST /api/fs/local/reveal` (native `explorer.exe`) and `GET /api/fs/local/ssh-keys` (`~/.ssh` key picker) so desktop features work seamlessly in Edge/Chrome App Mode via `PiPulseStudio.exe`.
+
+### Visual Polish & UI Decluttering
+- **File Manager (`src/frontend/file-manager.js`)**:
+  - Switched both file tables to `table-layout: fixed` with explicit `<colgroup>` widths and ellipsis truncation — eliminating all horizontal overflow and column clipping at `1440×900` and `1080×720`.
+  - Collapsed the 4-row pane header into a sleek 2-row layout (Quick-Jump dropdown + Up button + Path + Filter), added remote **Rename**, **Local File Editor**, clickable octal `chmod` pills, safe delete confirmation modals, and a responsive `<880px` horizontal transfer bridge.
+- **Terminal (`src/frontend/terminal-deck.js`)**:
+  - Upgraded to live interactive PTY keystroke streaming (arrow history, tab completion, `Ctrl+D`/`Ctrl+Z`, hidden `sudo` passwords) + `ResizeObserver` automatic `term:resize`.
+  - Converted **⚡ Macros & History** in Workspace split mode (and `<1180px`) into an in-pane slide-over overlay so it never gets clipped by the split divider.
+  - Fixed disconnected tab dots (slate when offline, glowing emerald only when connected).
+- **Hardware & GPIO (`src/frontend/hardware-gpio.js`) & System Studio (`src/frontend/system-studio.js`)**:
+  - Replaced full-DOM 2-second redraws with flicker-free in-place telemetry patching so GPIO button clicks and scroll position are never disrupted.
+  - Split overloaded **Tailscale & Net** into clean **Tunnels & Net** and **Tailscale & Scan** tabs, lazy-loaded each tab on demand, decluttered Services row actions, and unified centered empty-state cards with 1-click saved-device connect buttons.
+- **Titlebar, Theme & Modals (`src/frontend/index.html`, `styles.css`, `app.js`)**:
+  - Added `color-scheme: dark` across `:root` and all `<select>` elements (eliminating white native dropdown popups), fixed emerald/cyan button hover contrast, hid disconnected telemetry ghosts and Electron-only window buttons in browser/App Mode, synced modal `aria-hidden`, and fixed Security modal scrolling & masking.
+
+### Standalone Android App (`mobile-app/PiPulseMobile.apk`)
+- Added automatic password-assisted `sudo` fallback in `PiSshClient.kt` for `controlService()` and `setGpioLevel()`.
+- Fixed interactive shell race condition in `MainViewModel.kt` so commands wait for the SSH shell channel to open before transmitting.
+- Added width constraint on top bar device pill in `MainActivity.kt` to prevent long hostnames from crowding the header.
+
+### Verification
+- Updated `tests/verify-all.js` to verify clean no-bloat production defaults (zero demo profiles, demo connect blocked, `/mobile` removed from PC backend) alongside full end-to-end integration, security hardening, `PiPulseStudio.exe`, and `mobile-app/PiPulseMobile.apk`.
+
 ## [1.3.1] - 2026-11-28 — Hardened Security Vault View/Copy & Responsive Titlebar Polish
 
 ### Added & Improved

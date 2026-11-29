@@ -1,5 +1,8 @@
 const http = require('http');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { execFile } = require('child_process');
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -12,7 +15,6 @@ const lanScannerMod = require('./lan-scanner');
 const scanLanForPis = lanScannerMod.scanLanForPis || lanScannerMod;
 const sftpTransfer = require('./sftp-transfer');
 const piOps = require('./pi-ops');
-const mobileAuth = require('./mobile-auth');
 
 let currentListeningPort = Number(process.env.PORT) || 3847;
 
@@ -30,33 +32,11 @@ function resolveSessionId(explicitId) {
     return explicitId;
   }
   const fallback = sshManager.getSession();
-  return fallback ? fallback.sessionId || fallback.id : 'demo-pi5';
+  return fallback ? fallback.sessionId || fallback.id : null;
 }
 
-async function ensureDefaultDemoSession() {
-  const existing = sshManager.listSessions ? sshManager.listSessions() : [];
-  if (existing && existing.length > 0) {
-    return existing[0];
-  }
-  const profiles = profileStore.getProfiles ? profileStore.getProfiles() : [];
-  const demoProfile =
-    profiles.find((p) => p.id === 'demo-pi5' || p.authType === 'demo') || {
-      id: 'demo-pi5',
-      name: 'Raspberry Pi 5 (Live Simulator)',
-      host: 'raspberrypi.local',
-      port: 22,
-      username: 'pi',
-      authType: 'demo',
-      defaultRemotePath: '/home/pi',
-      color: '#ff2a6d'
-    };
-  return await sshManager.connect(demoProfile);
-}
-
-const ALLOWED_HOST_REGEX =
-  /^(127\.0\.0\.1|localhost|\[::1\]|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|[a-z0-9.-]+\.ts\.net)(:\d+)?$/i;
-const ALLOWED_ORIGIN_REGEX =
-  /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|[a-z0-9.-]+\.ts\.net)(:\d+)?|file:\/\/.*)$/i;
+const ALLOWED_HOST_REGEX = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const ALLOWED_ORIGIN_REGEX = /^(https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?|file:\/\/.*)$/i;
 
 function isLoopbackAddress(addr) {
   if (!addr) return true;
@@ -81,29 +61,13 @@ function isLoopbackRequest(req) {
   return isLoopbackAddress(remoteAddr);
 }
 
-function extractMobileToken(req) {
-  if (!req) return '';
-  const authHeader = req.headers && (req.headers.authorization || req.headers.Authorization);
-  if (authHeader && typeof authHeader === 'string') {
-    const trimmed = authHeader.trim();
-    if (/^Bearer\s+/i.test(trimmed)) {
-      return trimmed.replace(/^Bearer\s+/i, '').trim();
-    }
-    return trimmed;
-  }
-  const customHeader =
-    req.headers &&
-    (req.headers['x-pipulse-mobile-token'] || req.headers['X-PiPulse-Mobile-Token']);
-  if (customHeader && typeof customHeader === 'string') {
-    return customHeader.trim();
-  }
-  if (req.query && req.query.token) {
-    return String(req.query.token).trim();
-  }
-  if (req.body && req.body.token && typeof req.body.token === 'string') {
-    return req.body.token.trim();
-  }
-  return '';
+function getDefaultRemotePathForSession(sid) {
+  const session = sid && sshManager.getSession ? sshManager.getSession(sid) : null;
+  if (!session) return '/home/pi';
+  if (session.defaultRemotePath) return session.defaultRemotePath;
+  if (session.username === 'root') return '/root';
+  if (session.username) return `/home/${session.username}`;
+  return '/home/pi';
 }
 
 function redactProfileSecrets(profile) {
@@ -125,31 +89,27 @@ function createAppAndServer() {
 
   // 1. Security Headers & Strict Content-Security-Policy Middleware
   app.use((req, res, next) => {
-    const reqPath = req.path || '';
-    const isMobileFrameRoute =
-      reqPath === '/mobile' ||
-      reqPath === '/mobile.html' ||
-      reqPath === '/mobile.css' ||
-      reqPath === '/mobile.js' ||
-      reqPath === '/manifest.json' ||
-      reqPath === '/sw.js';
-
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', isMobileFrameRoute ? 'SAMEORIGIN' : 'DENY');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
     res.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' ws: wss: http: https:; font-src 'self' data:; object-src 'none'; frame-ancestors ${
-        isMobileFrameRoute ? "'self'" : "'none'"
-      }; base-uri 'self'`
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss: http: https:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     );
     next();
   });
 
-  // 2. Host Header (Anti-DNS-Rebinding), Origin (Anti-CSRF) & Mobile Gateway Auth Guard
+  // 2. Host Header (Anti-DNS-Rebinding), Origin (Anti-CSRF) & Loopback Isolation Guard
   app.use((req, res, next) => {
+    if (!isLoopbackRequest(req)) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Forbidden: PiPulse Studio PC backend only accepts local loopback (127.0.0.1) requests'
+      });
+    }
+
     const hostHeader = req.headers.host;
     if (hostHeader && !ALLOWED_HOST_REGEX.test(String(hostHeader).trim())) {
       return res.status(403).json({
@@ -164,25 +124,6 @@ function createAppAndServer() {
         ok: false,
         error: 'Cross-Origin request blocked by PiPulse CSRF Guard'
       });
-    }
-
-    // Non-loopback clients (Wi-Fi LAN / Tailscale mobile phones) may load the mobile PWA shell & Gmail login endpoint,
-    // and must provide a valid Gmail mobile Bearer token for any other /api/* route.
-    if (!isLoopbackRequest(req)) {
-      const reqPath = req.path || '';
-      const isPublicMobileAuth = reqPath.startsWith('/api/mobile/auth/gmail');
-      if (reqPath.startsWith('/api/') && !isPublicMobileAuth && req.method !== 'OPTIONS') {
-        const token = extractMobileToken(req);
-        const verified = mobileAuth.verifyMobileToken(token);
-        if (!verified || !verified.valid) {
-          return res.status(401).json({
-            ok: false,
-            error: 'Unauthorized: Valid Gmail Mobile Bearer token required for remote gateway access'
-          });
-        }
-        req.mobileUser = verified.user;
-        req.mobileSessionId = verified.sessionId;
-      }
     }
 
     next();
@@ -255,8 +196,9 @@ function createAppAndServer() {
         ok: true,
         status: 'online',
         name: 'PiPulse Studio',
-        version: '1.0.0',
+        version: '2.0.0',
         uptime: Math.floor(process.uptime()),
+        connected: Boolean(activeSession && activeSession.connected),
         activeSession,
         sessionId: activeSession ? activeSession.sessionId || activeSession.id : null,
         sessions
@@ -326,9 +268,8 @@ function createAppAndServer() {
         posture: {
           score: 'A+ (Hardened)',
           loopbackBound: true,
-          bindAddress: '127.0.0.1 + Authenticated Mobile Gateway',
+          bindAddress: '127.0.0.1 (Loopback Only)',
           vaultEncryption: 'AES-256-GCM (Scrypt KDF at Rest)',
-          mobileGateway: 'HMAC-SHA256 JWT + Gmail Sync Vault',
           secretRedaction: true,
           csrfOriginGuard: true,
           dnsRebindingGuard: true,
@@ -460,6 +401,7 @@ function createAppAndServer() {
     try {
       const body = req.body || {};
       const profileId = body.profileId || body.id;
+      const isTestMode = process.env.PIPULSE_TEST_MODE === '1';
       let connectConfig = { ...body };
 
       if (profileId) {
@@ -476,10 +418,10 @@ function createAppAndServer() {
             merged.passphrase = saved.passphrase || '';
           }
           connectConfig = merged;
-        } else if (profileId === 'demo-pi5' || profileId === 'demo') {
+        } else if (isTestMode && (profileId === 'demo-pi5' || profileId === 'demo')) {
           connectConfig = {
             id: 'demo-pi5',
-            name: 'Raspberry Pi 5 (Live Simulator)',
+            name: 'Raspberry Pi 5 (Test Mock)',
             host: 'raspberrypi.local',
             tailscaleIp: '100.88.14.12',
             osType: 'raspberry-pi',
@@ -489,10 +431,10 @@ function createAppAndServer() {
             authType: 'demo',
             defaultRemotePath: '/home/pi'
           };
-        } else if (profileId === 'demo-kali-ts') {
+        } else if (isTestMode && profileId === 'demo-kali-ts') {
           connectConfig = {
             id: 'demo-kali-ts',
-            name: 'Kali Linux VM (Tailscale Mesh Simulator)',
+            name: 'Kali Linux VM (Test Mock)',
             host: '100.104.28.64',
             magicDns: 'kali-vm.tailnet.ts.net',
             tailscaleIp: '100.104.28.64',
@@ -504,19 +446,40 @@ function createAppAndServer() {
             defaultRemotePath: '/home/kali',
             color: '#06b6d4'
           };
+        } else if (profileId === 'demo-pi5' || profileId === 'demo' || profileId === 'demo-kali-ts') {
+          return res.status(400).json({
+            ok: false,
+            error: 'Demo simulator is disabled. Please select SSH Password, SSH Key, or Tailscale SSH to connect to a real device.'
+          });
+        } else if (!body.host) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Saved device profile not found. Please provide a host IP or hostname.'
+          });
         }
       }
 
       const rawSession = await sshManager.connect(connectConfig);
       if (connectConfig.id && (profileStore.getProfiles() || []).some((p) => p.id === connectConfig.id)) {
         try {
-          profileStore.saveProfile({ ...connectConfig, lastConnected: Date.now() });
+          const updatePayload = { ...connectConfig, lastConnected: Date.now() };
+          if (
+            rawSession.mode === 'ssh' &&
+            rawSession.defaultRemotePath &&
+            rawSession.defaultRemotePath.startsWith('/') &&
+            (!connectConfig.defaultRemotePath ||
+              (connectConfig.defaultRemotePath === '/home/pi' && connectConfig.username && connectConfig.username !== 'pi'))
+          ) {
+            updatePayload.defaultRemotePath = rawSession.defaultRemotePath;
+          }
+          profileStore.saveProfile(updatePayload);
         } catch (_) {}
       }
 
       const session = { ...rawSession };
       delete session.password;
       delete session.passphrase;
+      delete session._sudoPassword;
 
       res.json({
         ok: true,
@@ -534,6 +497,9 @@ function createAppAndServer() {
     try {
       const sid = (req.body && req.body.sessionId) || resolveSessionId();
       await sshManager.disconnect(sid);
+      if (typeof piOps.clearSessionCaches === 'function') {
+        piOps.clearSessionCaches(sid);
+      }
       res.json({
         ok: true,
         disconnected: sid,
@@ -551,6 +517,9 @@ function createAppAndServer() {
         return res.status(400).json({ ok: false, error: 'Command is required' });
       }
       const sid = resolveSessionId(sessionId);
+      if (!sid) {
+        return res.status(400).json({ ok: false, error: 'No active SSH session. Connect to a device first.' });
+      }
       const rawCmd = String(command).trim();
       const finalCmd = sudo && !rawCmd.startsWith('sudo ') ? `sudo ${rawCmd}` : rawCmd;
 
@@ -577,7 +546,7 @@ function createAppAndServer() {
         durationMs
       });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -660,6 +629,55 @@ function createAppAndServer() {
     }
   });
 
+  app.post('/api/fs/local/reveal', async (req, res) => {
+    try {
+      if (!isLoopbackRequest(req)) {
+        return res.status(403).json({ ok: false, error: 'Loopback access only' });
+      }
+      const targetPath = req.body?.path || req.body?.targetPath;
+      const resolved = sftpTransfer.assertSafeLocalPath(targetPath);
+      if (!fs.existsSync(resolved)) {
+        return res.status(404).json({ ok: false, error: 'Path does not exist' });
+      }
+      const stat = fs.statSync(resolved);
+      if (process.platform === 'win32') {
+        const args = stat.isDirectory() ? [resolved] : [`/select,${resolved}`];
+        execFile('explorer.exe', args, { windowsHide: false }, () => {});
+      }
+      res.json({ ok: true, path: resolved });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+
+  app.get('/api/fs/local/ssh-keys', async (req, res) => {
+    try {
+      if (!isLoopbackRequest(req)) {
+        return res.status(403).json({ ok: false, error: 'Loopback access only' });
+      }
+      const sshDir = path.join(os.homedir(), '.ssh');
+      const keys = [];
+      if (fs.existsSync(sshDir)) {
+        const entries = fs.readdirSync(sshDir, { withFileTypes: true });
+        const skipNames = new Set(['known_hosts', 'known_hosts.old', 'config', 'authorized_keys', 'environment']);
+        for (const e of entries) {
+          if (!e.isFile()) continue;
+          const lower = e.name.toLowerCase();
+          if (skipNames.has(lower) || lower.endsWith('.pub') || lower.endsWith('.bak') || lower.endsWith('.txt')) {
+            continue;
+          }
+          keys.push({
+            name: e.name,
+            path: path.join(sshDir, e.name)
+          });
+        }
+      }
+      res.json({ ok: true, sshDir, keys });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  });
+
   // ==========================================================================
   // REMOTE RASPBERRY PI SFTP & BIDIRECTIONAL DRAG-AND-DROP ENDPOINTS
   // ==========================================================================
@@ -667,7 +685,8 @@ function createAppAndServer() {
   app.get('/api/fs/remote/list', async (req, res) => {
     try {
       const sid = resolveSessionId(req.query.sessionId);
-      const data = await sftpTransfer.listRemoteDir(sid, req.query.path || '/home/pi');
+      const targetPath = req.query.path || getDefaultRemotePathForSession(sid);
+      const data = await sftpTransfer.listRemoteDir(sid, targetPath);
       res.json({ ok: true, ...data });
     } catch (err) {
       res.status(400).json({ ok: false, error: err.message });
@@ -809,7 +828,7 @@ function createAppAndServer() {
     try {
       const body = req.body || {};
       const sid = resolveSessionId(body.sessionId || req.query.sessionId);
-      const remoteDir = body.remoteDir || body.destinationDir || body.path || req.query.remoteDir || '/home/pi';
+      const remoteDir = body.remoteDir || body.destinationDir || body.path || req.query.remoteDir || getDefaultRemotePathForSession(sid);
 
       // 1. Check if native local Windows paths were provided
       let nativePaths = body.nativePaths;
@@ -908,7 +927,7 @@ function createAppAndServer() {
       const telemetry = await piOps.getTelemetry(sid);
       res.json({ ok: true, ...telemetry, telemetry, data: telemetry });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -918,7 +937,7 @@ function createAppAndServer() {
       const pins = await piOps.getGpioHeader(sid);
       res.json({ ok: true, pins, header: pins, gpio: pins });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -949,7 +968,7 @@ function createAppAndServer() {
       const processes = await piOps.getProcesses(sid);
       res.json({ ok: true, processes });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -970,7 +989,7 @@ function createAppAndServer() {
       const services = await piOps.getServices(sid);
       res.json({ ok: true, services });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -1003,7 +1022,7 @@ function createAppAndServer() {
       const result = await piOps.getCrontab(sid);
       res.json({ ok: true, ...result });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -1025,7 +1044,7 @@ function createAppAndServer() {
       const result = await piOps.getRaspiConfig(sid);
       res.json({ ok: true, ...result });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -1048,7 +1067,7 @@ function createAppAndServer() {
       const result = await piOps.getNetworkDetails(sid);
       res.json({ ok: true, ...result });
     } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
+      res.status(err.statusCode || 500).json({ ok: false, error: err.message });
     }
   });
 
@@ -1126,7 +1145,7 @@ function createAppAndServer() {
     try {
       const body = req.body || {};
       const sid = resolveSessionId(body.sessionId);
-      const target = body.target || body.ip || body.host || '100.104.28.64';
+      const target = body.target || body.ip || body.host || '';
       const result = await piOps.pingTailscalePeer(sid, target);
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -1159,186 +1178,13 @@ function createAppAndServer() {
   });
 
   // ==========================================================================
-  // PIPULSE MOBILE (v1.3.0) — GMAIL AUTH, SYNC VAULT & QR PAIRING ENDPOINTS
-  // ==========================================================================
-
-  app.post('/api/mobile/auth/gmail', (req, res) => {
-    try {
-      const body = req.body || {};
-      const deviceLabel =
-        body.deviceLabel ||
-        body.device ||
-        (req.headers && req.headers['user-agent']) ||
-        'PiPulse Mobile App';
-      const result = mobileAuth.loginWithGmail({
-        email: body.email,
-        name: body.name,
-        pin: body.pin,
-        googleCredential: body.googleCredential,
-        deviceLabel
-      });
-      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
-      const snippets = profileStore.getSnippets();
-      res.json({
-        ok: true,
-        token: result.token,
-        sessionId: result.sessionId,
-        user: result.user,
-        workspace: result.workspace,
-        profiles,
-        snippets
-      });
-    } catch (err) {
-      res.status(400).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.get('/api/mobile/auth/me', (req, res) => {
-    try {
-      const token = extractMobileToken(req);
-      const verified = mobileAuth.verifyMobileToken(token);
-      if (!verified || !verified.valid) {
-        return res.status(401).json({
-          ok: false,
-          error: (verified && verified.error) || 'Invalid or expired mobile token'
-        });
-      }
-      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
-      const snippets = profileStore.getSnippets();
-      res.json({
-        ok: true,
-        sessionId: verified.sessionId,
-        user: verified.user,
-        workspace: verified.workspace,
-        profiles,
-        snippets
-      });
-    } catch (err) {
-      res.status(401).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.post('/api/mobile/auth/logout', (req, res) => {
-    try {
-      const token = extractMobileToken(req);
-      const revoked = mobileAuth.logoutMobileToken(token);
-      res.json({ ok: true, revoked });
-    } catch (err) {
-      res.status(400).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.get('/api/mobile/workspace', (req, res) => {
-    try {
-      const token = extractMobileToken(req);
-      const verified = mobileAuth.verifyMobileToken(token);
-      if (!verified || !verified.valid) {
-        return res.status(401).json({
-          ok: false,
-          error: (verified && verified.error) || 'Invalid or expired mobile token'
-        });
-      }
-      const workspace = mobileAuth.getUserWorkspace(verified.email);
-      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
-      const snippets = profileStore.getSnippets();
-      res.json({
-        ok: true,
-        user: verified.user,
-        workspace,
-        profiles,
-        snippets
-      });
-    } catch (err) {
-      res.status(400).json({ ok: false, error: err.message });
-    }
-  });
-
-  const handleUpdateWorkspace = (req, res) => {
-    try {
-      const token = extractMobileToken(req);
-      const verified = mobileAuth.verifyMobileToken(token);
-      if (!verified || !verified.valid) {
-        return res.status(401).json({
-          ok: false,
-          error: (verified && verified.error) || 'Invalid or expired mobile token'
-        });
-      }
-      const workspace = mobileAuth.updateUserWorkspace(verified.email, req.body || {});
-      const profiles = (profileStore.getProfiles() || []).map(redactProfileSecrets);
-      const snippets = profileStore.getSnippets();
-      res.json({
-        ok: true,
-        user: verified.user,
-        workspace,
-        cloudNotes: workspace.cloudNotes,
-        pinnedFiles: workspace.pinnedFiles,
-        favoriteSnippetIds: workspace.favoriteSnippetIds,
-        preferences: workspace.preferences,
-        profiles,
-        snippets
-      });
-    } catch (err) {
-      res.status(400).json({ ok: false, error: err.message });
-    }
-  };
-  app.post('/api/mobile/workspace', handleUpdateWorkspace);
-  app.put('/api/mobile/workspace', handleUpdateWorkspace);
-
-  app.get('/api/mobile/pairing', (req, res) => {
-    try {
-      const info = mobileAuth.getMobilePairingInfo(currentListeningPort);
-      res.json({ ok: true, ...info });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.get('/api/mobile/sessions', (req, res) => {
-    try {
-      res.json({ ok: true, sessions: mobileAuth.listMobileSessions() });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err.message });
-    }
-  });
-
-  app.delete('/api/mobile/sessions/:id', (req, res) => {
-    try {
-      const revoked = mobileAuth.revokeMobileSession(req.params.id);
-      res.json({
-        ok: true,
-        revoked,
-        sessionId: req.params.id,
-        activeSessions: mobileAuth.listMobileSessions()
-      });
-    } catch (err) {
-      res.status(400).json({ ok: false, error: err.message });
-    }
-  });
-
-  // ==========================================================================
-  // STATIC FRONTEND & MOBILE PWA SERVING
+  // STATIC FRONTEND SERVING (PC DESKTOP ONLY)
   // ==========================================================================
 
   const frontendDir = path.join(__dirname, '../frontend');
   const assetsDir = path.join(__dirname, '../../assets');
 
   app.use('/assets', express.static(assetsDir));
-
-  app.get('/mobile', (req, res) => {
-    res.sendFile(path.join(frontendDir, 'mobile.html'));
-  });
-
-  app.get('/manifest.json', (req, res) => {
-    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-    res.sendFile(path.join(frontendDir, 'manifest.json'));
-  });
-
-  app.get('/sw.js', (req, res) => {
-    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-    res.setHeader('Service-Worker-Allowed', '/');
-    res.sendFile(path.join(frontendDir, 'sw.js'));
-  });
-
   app.use(express.static(frontendDir));
 
   app.get('/', (req, res) => {
@@ -1359,21 +1205,10 @@ function createAppAndServer() {
     }
 
     if (!isLoopbackRequest(req)) {
-      let wsToken = '';
       try {
-        const parsedUrl = new URL(req.url || '/ws', 'http://127.0.0.1');
-        wsToken = parsedUrl.searchParams.get('token') || '';
+        ws.close(1008, 'Policy Violation: Loopback Access Only');
       } catch (_) {}
-      if (!wsToken) {
-        wsToken = extractMobileToken(req);
-      }
-      const verified = mobileAuth.verifyMobileToken(wsToken);
-      if (!verified || !verified.valid) {
-        try {
-          ws.close(1008, 'Policy Violation: Mobile Gmail Auth Required');
-        } catch (_) {}
-        return;
-      }
+      return;
     }
 
     const terms = new Map();
@@ -1464,6 +1299,10 @@ function createAppAndServer() {
         } else if (msg.type === 'telemetry:subscribe') {
           if (telemetryTimer) clearInterval(telemetryTimer);
           const sid = resolveSessionId(msg.sessionId);
+          if (!sid) {
+            sendJson({ type: 'error', error: 'No active SSH session.' });
+            return;
+          }
           const intervalMs = Math.max(500, Number(msg.intervalMs) || 2000);
 
           const pushTelemetry = async () => {
@@ -1511,10 +1350,8 @@ function createAppAndServer() {
 }
 
 async function startServer(port = 3847) {
-  await ensureDefaultDemoSession();
   const { app, server, wss } = createAppAndServer();
-  const bindHost =
-    process.env.PIPULSE_DISABLE_MOBILE_GATEWAY === '1' ? '127.0.0.1' : '0.0.0.0';
+  const bindHost = '127.0.0.1';
 
   return new Promise((resolve, reject) => {
     const onError = (err) => {
@@ -1541,7 +1378,7 @@ if (require.main === module) {
   const requestedPort = Number(process.env.PORT) || 3847;
   startServer(requestedPort)
     .then(({ url }) => {
-      console.log(`[PiPulse Studio] Server listening at ${url} (Demo Pi 5 Simulator active)`);
+      console.log(`[PiPulse Studio] Server listening at ${url} (Loopback 127.0.0.1, Ready to connect)`);
     })
     .catch((err) => {
       console.error('[PiPulse Studio] Failed to start server:', err);

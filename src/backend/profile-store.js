@@ -13,109 +13,9 @@ const VAULT_KEY_FILE = path.join(DATA_DIR, '.vault.key');
 const ENC_PREFIX = 'enc:gcm:v1:';
 let cachedDerivedKey = null;
 
-const DEFAULT_KNOWN_HOSTS = [
-  {
-    id: 'kh-demo-pi5',
-    host: 'raspberrypi.local',
-    port: 22,
-    hostPort: 'raspberrypi.local:22',
-    keyType: 'ed25519',
-    algorithm: 'ssh-ed25519',
-    fingerprint: 'SHA256:pPulseRpi5Sim9xK2mN8vQ4rT7wY1zL5cB3nF6hJ0k=',
-    status: 'verified',
-    trusted: true,
-    firstSeen: Date.now() - 86400000,
-    lastVerified: Date.now()
-  },
-  {
-    id: 'kh-demo-kali-ts',
-    host: '100.104.28.64',
-    port: 22,
-    hostPort: '100.104.28.64:22',
-    keyType: 'ed25519',
-    algorithm: 'ssh-ed25519',
-    fingerprint: 'SHA256:pPulseKaliTs8vL3mP9qR2wX5yZ7aB1cD4eF6gH8jK=',
-    status: 'verified',
-    trusted: true,
-    firstSeen: Date.now() - 86400000,
-    lastVerified: Date.now()
-  }
-];
+const DEFAULT_KNOWN_HOSTS = [];
 
-const DEFAULT_PROFILES = [
-  {
-    id: 'demo-pi5',
-    name: 'Raspberry Pi 5 (Live Simulator)',
-    host: 'raspberrypi.local',
-    tailscaleIp: '100.88.14.12',
-    magicDns: 'raspberrypi-5.tailnet.ts.net',
-    port: 22,
-    username: 'pi',
-    osType: 'raspberry-pi',
-    connectionVia: 'lan',
-    authType: 'demo',
-    password: '',
-    privateKeyPath: '',
-    passphrase: '',
-    defaultRemotePath: '/home/pi',
-    color: '#ff2a6d',
-    lastConnected: Date.now()
-  },
-  {
-    id: 'demo-kali-ts',
-    name: 'Kali Linux VM (Tailscale Mesh Simulator)',
-    host: '100.104.28.64',
-    tailscaleIp: '100.104.28.64',
-    magicDns: 'kali-vm.tailnet.ts.net',
-    port: 22,
-    username: 'kali',
-    osType: 'kali-linux',
-    connectionVia: 'tailscale',
-    authType: 'demo',
-    password: '',
-    privateKeyPath: '',
-    passphrase: '',
-    defaultRemotePath: '/home/kali',
-    color: '#06b6d4',
-    lastConnected: null
-  },
-  {
-    id: 'real-kali-ts',
-    name: 'My Kali VM (Tailscale 100.x.y.z)',
-    host: '100.100.100.100',
-    tailscaleIp: '100.100.100.100',
-    magicDns: 'kali.tailnet.ts.net',
-    port: 22,
-    username: 'kali',
-    osType: 'kali-linux',
-    connectionVia: 'tailscale',
-    authType: 'password',
-    password: '',
-    privateKeyPath: '',
-    passphrase: '',
-    defaultRemotePath: '/home/kali',
-    color: '#8b5cf6',
-    lastConnected: null
-  },
-  {
-    id: 'local-pi',
-    name: 'My Raspberry Pi (SSH / Tailscale)',
-    host: '192.168.1.100',
-    tailscaleIp: '',
-    magicDns: '',
-    port: 22,
-    username: 'pi',
-    osType: 'raspberry-pi',
-    connectionVia: 'lan',
-    authType: 'password',
-    password: '',
-    privateKeyPath: '',
-    passphrase: '',
-    defaultRemotePath: '/home/pi',
-    color: '#10b981',
-    lastConnected: null
-  }
-];
+const DEFAULT_PROFILES = [];
 
 const DEFAULT_SNIPPETS = [
   {
@@ -453,7 +353,7 @@ function writeJsonFile(filePath, data) {
 }
 
 function normalizeProfileObject(profile, existing = {}) {
-  const host = profile.host || existing.host || 'raspberrypi.local';
+  const host = String(profile.host || existing.host || '').trim();
   const username = profile.username || existing.username || (profile.osType === 'kali-linux' ? 'kali' : 'pi');
   const isTailscaleHost = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || /\.ts\.net$/i.test(host);
   const connectionVia =
@@ -464,7 +364,12 @@ function normalizeProfileObject(profile, existing = {}) {
     profile.osType ||
     existing.osType ||
     (username === 'kali' || /kali/i.test(host) || /kali/i.test(profile.name || '') ? 'kali-linux' : 'raspberry-pi');
-  const defaultHome = osType === 'kali-linux' || username === 'kali' ? `/home/${username || 'kali'}` : `/home/${username || 'pi'}`;
+  const defaultHome =
+    username === 'root'
+      ? '/root'
+      : osType === 'kali-linux' || username === 'kali'
+      ? `/home/${username || 'kali'}`
+      : `/home/${username || 'pi'}`;
 
   return {
     id: profile.id || existing.id || `pi-${crypto.randomBytes(4).toString('hex')}`,
@@ -502,30 +407,8 @@ function normalizeProfileObject(profile, existing = {}) {
 
 function loadRawVaultProfiles() {
   const list = readJsonFile(PROFILES_FILE, DEFAULT_PROFILES);
-  const profiles = Array.isArray(list) ? list : [...DEFAULT_PROFILES];
+  const profiles = Array.isArray(list) ? list : [];
   let dirty = false;
-
-  // Ensure all required default profiles exist and have extended Tailscale/Kali fields
-  for (const def of DEFAULT_PROFILES) {
-    const idx = profiles.findIndex((p) => p && p.id === def.id);
-    if (idx === -1) {
-      profiles.push({ ...def });
-      dirty = true;
-    } else {
-      const curr = profiles[idx];
-      if (!curr.osType || !curr.connectionVia || (def.tailscaleIp && !curr.tailscaleIp)) {
-        profiles[idx] = {
-          ...def,
-          ...curr,
-          osType: curr.osType || def.osType,
-          connectionVia: curr.connectionVia || def.connectionVia,
-          tailscaleIp: curr.tailscaleIp || def.tailscaleIp || '',
-          magicDns: curr.magicDns || def.magicDns || ''
-        };
-        dirty = true;
-      }
-    }
-  }
 
   const normalizedList = profiles.map((p) => {
     const norm = normalizeProfileObject(p, p);
@@ -580,6 +463,10 @@ function saveProfile(profile) {
   const id = profile.id || `pi-${crypto.randomBytes(4).toString('hex')}`;
   const idx = profiles.findIndex((p) => p.id === id);
   const existing = idx >= 0 ? profiles[idx] : {};
+
+  if (!String(profile.host || existing.host || '').trim()) {
+    throw new Error('Host IP or hostname is required');
+  }
 
   let nextPassword;
   if (profile.clearPassword === true) {
@@ -763,7 +650,7 @@ function addHistory(entry) {
   const history = getHistory();
   const item = {
     id: entry.id || `hist-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-    sessionId: entry.sessionId || 'demo',
+    sessionId: entry.sessionId || 'local',
     command: entry.command || '',
     exitCode: entry.exitCode !== undefined ? Number(entry.exitCode) : 0,
     durationMs: entry.durationMs !== undefined ? Number(entry.durationMs) : 0,

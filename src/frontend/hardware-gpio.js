@@ -54,6 +54,7 @@
   const state = {
     initialized: false,
     telemetry: null,
+    detailsOpen: false,
     history: {
       cpu: [],
       temp: [],
@@ -77,7 +78,6 @@
     return (
       window.PiApp?.state?.sessionId ||
       window.PiApp?.state?.activeSession?.sessionId ||
-      window.PiApp?.sessionId ||
       ''
     );
   }
@@ -878,9 +878,8 @@
             </div>
             <span class="hw-pin-socket ${getSocketClass(pinObj)}" style="width:32px;height:32px;font-size:12px;">${pinObj.pin}</span>
           </div>
-          <div style="font-size:12.5px;color:#94a3b8;line-height:1.5;background:#111827;padding:12px;border-radius:8px;border:1px solid #1e293b;">
-            <strong>Fixed Hardware Rail / Bus (${escapeHtml(pinObj.fnLabel)})</strong><br/>
-            This physical header pin is a dedicated power rail, ground reference, or HAT ID EEPROM line and cannot be switched via software GPIO. Click any green/crimson <strong>GPIO 2..27</strong> pin on the header to configure direction, output voltage level, or internal pull resistors.
+          <div style="font-size:12px;color:#94a3b8;background:#111827;padding:10px 12px;border-radius:8px;border:1px solid #1e293b;">
+            Fixed hardware rail (${escapeHtml(pinObj.fnLabel)}). Select any GPIO 2–27 pin to configure.
           </div>
         </div>
       `;
@@ -909,44 +908,44 @@
 
         <div>
           <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;margin-bottom:6px;">
-            1. Pin Direction Mode
+            Direction
           </div>
           <div class="hw-seg-group">
             <button type="button" class="hw-seg-btn ${pinObj.mode === 'IN' ? 'active-cyan' : ''}"
                     data-gpio-action="mode" data-bcm="${pinObj.bcm}" data-val="IN" ${isBusy ? 'disabled' : ''}>
-              INPUT (Sense)
+              INPUT
             </button>
             <button type="button" class="hw-seg-btn ${pinObj.mode === 'OUT' ? 'active-crimson' : ''}"
                     data-gpio-action="mode" data-bcm="${pinObj.bcm}" data-val="OUT" ${isBusy ? 'disabled' : ''}>
-              OUTPUT (Drive)
+              OUTPUT
             </button>
           </div>
         </div>
 
         <div>
           <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;margin-bottom:6px;">
-            2. Output Drive Level (3.3V CMOS)
+            Output Level (3.3V)
           </div>
           <div class="hw-seg-group">
             <button type="button" class="hw-seg-btn ${pinObj.value === 1 ? 'active-emerald' : ''}"
                     data-gpio-action="value" data-bcm="${pinObj.bcm}" data-val="1" ${isBusy ? 'disabled' : ''}>
-              HIGH (3.3V / ON)
+              HIGH (3.3V)
             </button>
             <button type="button" class="hw-seg-btn ${pinObj.value === 0 ? 'active-crimson' : ''}"
                     data-gpio-action="value" data-bcm="${pinObj.bcm}" data-val="0" ${isBusy ? 'disabled' : ''}>
-              LOW (0V / OFF)
+              LOW (0V)
             </button>
           </div>
         </div>
 
         <div>
           <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;margin-bottom:6px;">
-            3. Internal Pull-Up / Pull-Down Resistor
+            Pull Resistor
           </div>
           <div class="hw-seg-group">
             <button type="button" class="hw-seg-btn ${pinObj.pull === 'NONE' ? 'active-cyan' : ''}"
                     data-gpio-action="pull" data-bcm="${pinObj.bcm}" data-val="NONE" ${isBusy ? 'disabled' : ''}>
-              NONE (Floating)
+              NONE
             </button>
             <button type="button" class="hw-seg-btn ${pinObj.pull === 'UP' ? 'active-cyan' : ''}"
                     data-gpio-action="pull" data-bcm="${pinObj.bcm}" data-val="UP" ${isBusy ? 'disabled' : ''}>
@@ -959,16 +958,197 @@
           </div>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid #1e293b;">
-          <span style="font-size:11px;color:#64748b;font-family:'JetBrains Mono',Consolas,monospace;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid #1e293b;gap:8px;">
+          <span style="font-size:10.5px;color:#64748b;font-family:'JetBrains Mono',Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
             pinctrl set ${pinObj.bcm} ${pinObj.mode === 'OUT' ? 'op' : 'ip'} ${pinObj.pull === 'UP' ? 'pu' : pinObj.pull === 'DOWN' ? 'pd' : 'pn'} ${pinObj.value ? 'dh' : 'dl'}
           </span>
           <button type="button" class="hw-btn hw-btn-primary" data-gpio-action="toggle" data-bcm="${pinObj.bcm}" ${isBusy ? 'disabled' : ''}>
-            ⚡ Quick Toggle Level
+            ⚡ Toggle
           </button>
         </div>
       </div>
     `;
+  }
+
+  function renderCoresHtml(cores) {
+    if (!Array.isArray(cores) || cores.length === 0) return '';
+    return cores
+      .map(
+        (cPct, idx) => `
+      <div class="hw-core-item">
+        <div class="hw-core-top">
+          <span>Core ${idx}</span>
+          <span>${Number(cPct).toFixed(0)}%</span>
+        </div>
+        <div class="hw-bar-track">
+          <div class="hw-bar-fill" style="width:${Math.min(100, Math.max(0, Number(cPct)))}%;background:#06b6d4;"></div>
+        </div>
+      </div>
+    `
+      )
+      .join('');
+  }
+
+  function renderTempDetailsHtml(t, tempC, tempColor, tempStatusLabel) {
+    return `
+      <div class="hw-sub-row">
+        <span>Thermal Status</span>
+        <strong style="color:${tempColor};">${tempStatusLabel}</strong>
+      </div>
+      <div class="hw-bar-track" style="height:8px;">
+        <div class="hw-bar-fill" style="width:${Math.min(100, Math.max(5, (tempC / 85) * 100))}%;background:${tempColor};"></div>
+      </div>
+      <div class="hw-sub-row">
+        <span>Fan</span>
+        <strong>${t.thermal?.fanRpm != null ? `${Number(t.thermal.fanRpm)} RPM` : 'N/A'}</strong>
+      </div>
+    `;
+  }
+
+  function renderRamDetailsHtml(t) {
+    return `
+      <div class="hw-bar-track" style="height:8px;display:flex;">
+        <div style="width:${((t.memory?.usedMb || 0) / Math.max(1, t.memory?.totalMb || 1)) * 100}%;background:#10b981;" title="Used RAM"></div>
+        <div style="width:${((t.memory?.cachedMb || 0) / Math.max(1, t.memory?.totalMb || 1)) * 100}%;background:#06b6d4;opacity:0.55;" title="Page Cache"></div>
+      </div>
+      <div class="hw-sub-row">
+        <span>Used: <strong>${t.memory?.usedMb || 0} MB</strong></span>
+        <span>Free: <strong>${t.memory?.freeMb || 0} MB</strong></span>
+        <span>Total: <strong>${t.memory?.totalMb || 0} MB</strong></span>
+      </div>
+    `;
+  }
+
+  function renderDisksAndNetHtml(disks, netIfaces) {
+    const diskHtml = (disks || [])
+      .map(
+        (d) => `
+      <div style="background:rgba(15,23,42,0.7);border:1px solid #1e293b;border-radius:6px;padding:6px 8px;">
+        <div class="hw-sub-row" style="margin-bottom:4px;">
+          <span><strong>${escapeHtml(d.mount)}</strong></span>
+          <span><strong>${Number(d.usedGb ?? 0).toFixed(1)}</strong> / ${Number(d.totalGb ?? 0).toFixed(1)} GB (${Number(d.usagePercent ?? 0).toFixed(0)}%)</span>
+        </div>
+        <div class="hw-bar-track">
+          <div class="hw-bar-fill" style="width:${Math.min(100, Number(d.usagePercent || 0))}%;background:#ff2a6d;"></div>
+        </div>
+      </div>
+    `
+      )
+      .join('');
+
+    const netHtml = (netIfaces || [])
+      .map((iface) => {
+        const hasWifi = iface.signalDbm !== undefined && iface.signalDbm !== null;
+        const wifiQuality = hasWifi
+          ? Math.max(0, Math.min(100, 2 * (Number(iface.signalDbm) + 100)))
+          : null;
+        return `
+        <div style="background:rgba(15,23,42,0.7);border:1px solid #1e293b;border-radius:6px;padding:6px 8px;">
+          <div class="hw-sub-row">
+            <span><strong>${escapeHtml(iface.name)}</strong> (${escapeHtml(iface.ip || 'No IP')})</span>
+            <span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11px;">
+              <span style="color:#34d399;">↓ ${Number(iface.rxKbps ?? 0).toFixed(1)}</span> •
+              <span style="color:#38bdf8;">↑ ${Number(iface.txKbps ?? 0).toFixed(1)} KB/s</span>
+            </span>
+          </div>
+          ${
+            hasWifi
+              ? `
+            <div class="hw-sub-row" style="margin-top:4px;align-items:center;">
+              <span>Wi-Fi: <strong>${iface.signalDbm} dBm (${wifiQuality}%)</strong></span>
+              <div class="hw-bar-track" style="width:90px;">
+                <div class="hw-bar-fill" style="width:${wifiQuality}%;background:#10b981;"></div>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `;
+      })
+      .join('');
+
+    return diskHtml + netHtml || '<div style="color:#64748b;font-size:12px;">No storage or interface stats available.</div>';
+  }
+
+  function renderThrottlePillsHtml(th) {
+    return `
+      <span class="hw-health-pill ${th.underVoltage ? 'crit' : 'ok'}">${th.underVoltage ? '✖ Under-Voltage' : '✔ Voltage OK'}</span>
+      <span class="hw-health-pill ${th.freqCapped ? 'warn' : 'ok'}">${th.freqCapped ? '▲ Freq Capped' : '✔ Freq Nominal'}</span>
+      <span class="hw-health-pill ${th.throttledNow ? 'crit' : 'ok'}">${th.throttledNow ? '✖ Throttled' : '✔ Not Throttled'}</span>
+      <span class="hw-health-pill ${th.softTempLimit ? 'warn' : 'ok'}">${th.softTempLimit ? '▲ Soft Temp Limit' : '✔ Temp Clear'}</span>
+    `;
+  }
+
+  function patchTelemetryDom(t) {
+    const mount = document.getElementById('hardware-mount');
+    if (!mount || !mount.querySelector('#hw-telemetry-cards') || !t) return false;
+
+    const th = decodeThrottled(t.thermal);
+    const tempC = Number(t.thermal?.tempC ?? 0);
+    const tempColor = tempC > 70 ? '#ef4444' : tempC >= 55 ? '#f59e0b' : '#10b981';
+    const tempStatusLabel = tempC > 70 ? 'HOT (>70°C)' : tempC >= 55 ? 'WARM' : 'COOL';
+    const activeSess = window.PiApp?.state?.activeSession || {};
+    const cores = Array.isArray(t.cpu?.cores) ? t.cpu.cores : [];
+    const disks = Array.isArray(t.disks) ? t.disks : [];
+    const netIfaces = Array.isArray(t.network?.interfaces) ? t.network.interfaces : [];
+
+    const healthPill = mount.querySelector('#hw-health-pill');
+    if (healthPill) {
+      healthPill.className = `hw-health-pill ${th.healthy ? 'ok' : 'warn'}`;
+      healthPill.textContent = th.healthy ? '● Nominal' : '▲ Throttling';
+    }
+    const hostEl = mount.querySelector('#hw-id-host');
+    if (hostEl) hostEl.textContent = t.hostname || activeSess.host || '—';
+    const upEl = mount.querySelector('#hw-id-uptime');
+    if (upEl) upEl.textContent = formatUptime(t.uptimeSeconds);
+    const clkEl = mount.querySelector('#hw-id-clock');
+    if (clkEl) clkEl.textContent = `${Number(t.cpu?.freqMhz || 0)} MHz`;
+
+    const fanEl = mount.querySelector('#hw-id-fan');
+    if (fanEl) fanEl.textContent = t.thermal?.fanRpm != null ? `${Number(t.thermal.fanRpm)} RPM` : 'N/A';
+    const thHex = mount.querySelector('#hw-throttle-hex');
+    if (thHex) {
+      thHex.textContent = th.rawHex;
+      thHex.style.color = th.healthy ? '#10b981' : '#f59e0b';
+    }
+    const thPills = mount.querySelector('#hw-throttle-pills');
+    if (thPills) thPills.innerHTML = renderThrottlePillsHtml(th);
+
+    const cpuMetric = mount.querySelector('#hw-cpu-metric');
+    if (cpuMetric) cpuMetric.textContent = `${Number(t.cpu?.usagePercent ?? 0).toFixed(1)}%`;
+    const cpuSpark = mount.querySelector('#hw-cpu-spark');
+    if (cpuSpark) cpuSpark.innerHTML = buildSparklineSvg(state.history.cpu, '#06b6d4', 100);
+    const cpuCores = mount.querySelector('#hw-cpu-cores');
+    if (cpuCores) cpuCores.innerHTML = renderCoresHtml(cores);
+    const cpuSub = mount.querySelector('#hw-cpu-sub');
+    if (cpuSub) {
+      cpuSub.innerHTML = `
+        <span>Load Avg: <strong>${(t.cpu?.loadAvg || [0, 0, 0]).join(' / ')}</strong></span>
+        <span>Clock: <strong>${t.cpu?.freqMhz || 0} MHz</strong></span>
+      `;
+    }
+
+    const tempMetric = mount.querySelector('#hw-temp-metric');
+    if (tempMetric) {
+      tempMetric.textContent = `${tempC.toFixed(1)}°C`;
+      tempMetric.style.color = tempColor;
+    }
+    const tempSpark = mount.querySelector('#hw-temp-spark');
+    if (tempSpark) tempSpark.innerHTML = buildSparklineSvg(state.history.temp, tempColor, 95);
+    const tempDetails = mount.querySelector('#hw-temp-details');
+    if (tempDetails) tempDetails.innerHTML = renderTempDetailsHtml(t, tempC, tempColor, tempStatusLabel);
+
+    const ramMetric = mount.querySelector('#hw-ram-metric');
+    if (ramMetric) ramMetric.textContent = `${Number(t.memory?.usagePercent ?? 0).toFixed(1)}%`;
+    const ramSpark = mount.querySelector('#hw-ram-spark');
+    if (ramSpark) ramSpark.innerHTML = buildSparklineSvg(state.history.ram, '#10b981', 100);
+    const ramDetails = mount.querySelector('#hw-ram-details');
+    if (ramDetails) ramDetails.innerHTML = renderRamDetailsHtml(t);
+
+    const disksNet = mount.querySelector('#hw-disks-net');
+    if (disksNet) disksNet.innerHTML = renderDisksAndNetHtml(disks, netIfaces);
+    return true;
   }
 
   function renderFullMount() {
@@ -976,33 +1156,71 @@
     if (!mount) return;
     injectStyles();
 
-    const t = state.telemetry || {
-      hostname: 'raspberrypi',
-      model: 'Raspberry Pi 5 Model B Rev 1.0',
-      os: 'Debian GNU/Linux 12 (bookworm) 64-bit',
-      kernel: '6.6.31+rpt-rpi-2712',
-      uptimeSeconds: 145230,
-      cpu: { usagePercent: 18.4, cores: [22, 14, 25, 13], freqMhz: 2400, governor: 'ondemand', loadAvg: [0.32, 0.28, 0.21] },
-      thermal: { tempC: 46.5, throttledHex: '0x0', underVoltage: false, freqCapped: false, throttledNow: false, softTempLimit: false, fanRpm: 1650 },
-      memory: { totalMb: 8192, usedMb: 1820, freeMb: 4230, cachedMb: 2142, swapTotalMb: 2048, swapUsedMb: 12, usagePercent: 22.2 },
-      disks: [
-        { mount: '/', device: '/dev/mmcblk0p2', totalGb: 58.4, usedGb: 14.2, usagePercent: 24.3, fstype: 'ext4' },
-        { mount: '/boot/firmware', device: '/dev/mmcblk0p1', totalGb: 0.5, usedGb: 0.08, usagePercent: 16.0, fstype: 'vfat' }
-      ],
-      network: {
-        interfaces: [
-          { name: 'eth0', ip: '192.168.1.100', mac: '2c:cf:67:4a:11:09', rxKbps: 128.4, txKbps: 34.2 },
-          { name: 'wlan0', ip: '192.168.1.105', signalDbm: -52, rxKbps: 22.0, txKbps: 8.1 }
-        ]
+    const sessionId = getSessionId();
+    const t = state.telemetry;
+    if (!sessionId) {
+      const profiles = Array.isArray(window.PiApp?.state?.profiles) ? window.PiApp.state.profiles : [];
+      mount.innerHTML = `
+        <div class="empty-connect-shell">
+          <div class="empty-connect-card">
+            <div class="empty-connect-icon">⚡</div>
+            <div class="empty-connect-title">Hardware &amp; GPIO Studio</div>
+            <div class="empty-connect-desc">
+              Connect a Raspberry Pi or Linux host to stream live CPU, thermal, memory, storage, and interactive 40-pin GPIO status.
+            </div>
+            <div class="empty-connect-actions">
+              ${profiles
+                .slice(0, 3)
+                .map(
+                  (p) => `
+                  <button type="button" class="btn btn-emerald" data-hw-quick-connect="${escapeHtml(p.id)}">
+                    Connect ${escapeHtml(p.name || p.host)}
+                  </button>
+                `
+                )
+                .join('')}
+              <button type="button" class="btn btn-primary" id="hw-btn-open-connect">Manage / Scan Devices</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const connBtn = mount.querySelector('#hw-btn-open-connect');
+      if (connBtn) {
+        connBtn.addEventListener('click', () => window.PiApp?.openProfilesModal?.(false));
       }
-    };
+      mount.querySelectorAll('[data-hw-quick-connect]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-hw-quick-connect');
+          if (pid) window.PiApp?.connectToProfile?.(pid);
+        });
+      });
+      return;
+    }
+
+    if (!t) {
+      mount.innerHTML = `
+        <div class="empty-connect-shell">
+          <div class="empty-connect-card">
+            <div class="empty-connect-icon">📡</div>
+            <div class="empty-connect-title">Reading Hardware Telemetry…</div>
+            <div class="empty-connect-desc">Waiting for the first live sample from the connected host.</div>
+            <div class="empty-connect-actions">
+              <button type="button" class="btn btn-secondary" id="hw-btn-retry-telemetry">↻ Retry Now</button>
+            </div>
+          </div>
+        </div>
+      `;
+      const retryBtn = mount.querySelector('#hw-btn-retry-telemetry');
+      if (retryBtn) retryBtn.addEventListener('click', () => refreshTelemetry());
+      return;
+    }
 
     const th = decodeThrottled(t.thermal);
-    const tempC = Number(t.thermal?.tempC ?? 45);
+    const tempC = Number(t.thermal?.tempC ?? 0);
     const tempColor = tempC > 70 ? '#ef4444' : tempC >= 55 ? '#f59e0b' : '#10b981';
-    const tempStatusLabel = tempC > 70 ? 'HOT (>70°C)' : tempC >= 55 ? 'WARM (55-70°C)' : 'COOL (<55°C)';
+    const tempStatusLabel = tempC > 70 ? 'HOT (>70°C)' : tempC >= 55 ? 'WARM' : 'COOL';
 
-    const cores = Array.isArray(t.cpu?.cores) && t.cpu.cores.length ? t.cpu.cores : [20, 18, 25, 16];
+    const cores = Array.isArray(t.cpu?.cores) ? t.cpu.cores : [];
     const disks = Array.isArray(t.disks) ? t.disks : [];
     const netIfaces = Array.isArray(t.network?.interfaces) ? t.network.interfaces : [];
 
@@ -1021,22 +1239,13 @@
     const tsIface =
       netIfaces.find((i) => i && (i.name === 'tailscale0' || String(i.ip || '').startsWith('100.'))) ||
       null;
-    const tsIp =
-      tsObj.ip ||
-      tsIface?.ip ||
-      activeSess.tailscaleIp ||
-      (isKali ? '100.104.28.64' : '100.88.14.12');
-    const tsMagicDns =
-      tsObj.magicDns ||
-      activeSess.magicDns ||
-      `${escapeHtml(t.hostname || (isKali ? 'kali-vm' : 'raspberrypi'))}.tailnet.ts.net`;
+    const tsIp = tsObj.ip || tsIface?.ip || activeSess.tailscaleIp || '';
+    const tsMagicDns = tsObj.magicDns || activeSess.magicDns || '';
     const tsRelayRaw = String(tsObj.relayMode || 'direct').toLowerCase();
     const isDerpRelay = tsRelayRaw.includes('derp');
     const tsTunnelModeLabel = isDerpRelay
-      ? `DERP Relay (${String(tsObj.derpRegion || 'NYC').toUpperCase()})`
-      : 'Direct WireGuard P2P';
-    const tsRxKbps = Number(tsIface?.rxKbps ?? (isKali ? 186.4 : 54.2)).toFixed(1);
-    const tsTxKbps = Number(tsIface?.txKbps ?? (isKali ? 64.2 : 18.4)).toFixed(1);
+      ? `DERP (${String(tsObj.derpRegion || '').toUpperCase() || 'Relay'})`
+      : 'Direct P2P';
 
     // Build 20 pairs for physical pins 1..40
     const pinPairsHtml = [];
@@ -1055,252 +1264,130 @@
 
     mount.innerHTML = `
       <div class="hw-studio-wrap">
-        <!-- System Identity Banner -->
+        <!-- Scannable System Identity Header -->
         <div class="hw-banner">
           <div class="hw-banner-left">
-            <div class="hw-chip-icon">${isKali ? 'KALI<br/>VM' : isKaliOrVm ? 'LINUX<br/>VM' : 'BCM<br/>2712'}</div>
+            <div class="hw-chip-icon">${isKali ? 'KALI' : isKaliOrVm ? 'LINUX' : 'RPi'}</div>
             <div>
               <div class="hw-banner-title">
-                <span>${escapeHtml(t.model || 'Raspberry Pi 5 Model B')}</span>
-                <span class="hw-health-pill ${th.healthy ? 'ok' : 'warn'}">
-                  ${th.healthy ? '● Power & Thermal Nominal' : '▲ Throttling Flag Active'}
+                <span>${escapeHtml(t.model || t.hostname || activeSess.host || 'Connected Host')}</span>
+                <span class="hw-health-pill ${th.healthy ? 'ok' : 'warn'}" id="hw-health-pill">
+                  ${th.healthy ? '● Nominal' : '▲ Throttling'}
                 </span>
               </div>
               <div class="hw-banner-meta">
-                <span>Host: <strong id="hw-id-host">${escapeHtml(t.hostname || 'raspberrypi')}</strong></span>
-                <span>OS: <strong id="hw-id-os">${escapeHtml(t.os || 'Debian Bookworm 64-bit')}</strong></span>
-                <span>Kernel: <strong id="hw-id-kernel">${escapeHtml(t.kernel || '6.6.31+rpt-rpi-2712')}</strong></span>
+                <span>Host: <strong id="hw-id-host">${escapeHtml(t.hostname || activeSess.host || '—')}</strong></span>
                 <span>Uptime: <strong id="hw-id-uptime">${formatUptime(t.uptimeSeconds)}</strong></span>
-                <span>Clock: <strong id="hw-id-clock">${Number(t.cpu?.freqMhz || 2400)} MHz (${escapeHtml(t.cpu?.governor || 'ondemand')})</strong></span>
-                <span>Fan PWM: <strong id="hw-id-fan">${Number(t.thermal?.fanRpm ?? 1800)} RPM</strong></span>
+                <span>Clock: <strong id="hw-id-clock">${Number(t.cpu?.freqMhz || 0)} MHz</strong></span>
               </div>
             </div>
           </div>
           <div class="hw-banner-actions">
+            <button type="button" class="hw-btn ${state.detailsOpen ? 'hw-btn-primary' : ''}" id="hw-btn-details-toggle">
+              ${state.detailsOpen ? '▾ Hide Details' : '▸ Details'}
+            </button>
             <button type="button" class="hw-btn ${state.autoStream ? 'hw-btn-emerald' : ''}" id="hw-btn-stream-toggle">
-              ${state.autoStream ? '● Live Stream (2s)' : '○ Stream Paused'}
+              ${state.autoStream ? '● Live (2s)' : '○ Paused'}
             </button>
             <button type="button" class="hw-btn" id="hw-btn-refresh-now">
-              ↻ Refresh Telemetry & GPIO
+              ↻ Refresh
             </button>
           </div>
         </div>
 
-        <!-- Tailscale Mesh & Tunnel Status Banner/Card -->
-        <div class="hw-ts-banner ${isKali ? 'kali' : ''}" id="hw-tailscale-banner">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div style="width:38px;height:38px;border-radius:9px;background:rgba(6,182,212,0.16);border:1px solid rgba(6,182,212,0.45);display:flex;align-items:center;justify-content:center;font-size:18px;">
-              🔗
+        <!-- Collapsible Details Drawer (collapsed by default) -->
+        ${
+          state.detailsOpen
+            ? `
+          <div class="hw-throttle-bar" id="hw-details-drawer" style="flex-direction:column;align-items:stretch;gap:10px;">
+            <div class="hw-banner-meta" style="margin-top:0;">
+              <span>OS: <strong id="hw-id-os">${escapeHtml(t.os || 'Linux')}</strong></span>
+              <span>Kernel: <strong id="hw-id-kernel">${escapeHtml(t.kernel || '—')}</strong></span>
+              <span>Governor: <strong>${escapeHtml(t.cpu?.governor || '—')}</strong></span>
+              <span>Fan PWM: <strong id="hw-id-fan">${t.thermal?.fanRpm != null ? `${Number(t.thermal.fanRpm)} RPM` : 'N/A'}</strong></span>
+              ${
+                tsIp
+                  ? `<span>Tailscale: <strong>${escapeHtml(tsIp)}</strong>${tsMagicDns ? ` (${escapeHtml(tsMagicDns)})` : ''} • ${escapeHtml(tsTunnelModeLabel)}</span>`
+                  : ''
+              }
+              ${
+                isKaliOrVm
+                  ? `<span>GPIO Mode: <strong>Virtual Hardware Emulation</strong></span>`
+                  : ''
+              }
             </div>
-            <div>
-              <div style="font-size:13.5px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span>Tailscale Mesh & WireGuard Tunnel Status</span>
-                <span class="hw-health-pill ok" style="font-size:10.5px;padding:2px 8px;">
-                  ● ${escapeHtml(tsTunnelModeLabel)}
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #1e293b;padding-top:8px;">
+              <div class="hw-throttle-title">
+                <span>Throttling Flags (<code>vcgencmd get_throttled</code>):</span>
+                <span id="hw-throttle-hex" style="font-family:'JetBrains Mono',Consolas,monospace;padding:2px 8px;border-radius:5px;background:#090d16;color:${th.healthy ? '#10b981' : '#f59e0b'};border:1px solid #1e293b;">
+                  ${escapeHtml(th.rawHex)}
                 </span>
-                ${
-                  tsObj.sshEnabled !== false
-                    ? `<span class="hw-health-pill ok" style="font-size:10.5px;padding:2px 8px;">🔑 Tailscale SSH Ready</span>`
-                    : ''
-                }
               </div>
-              <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">
-                Encrypted point-to-point WireGuard mesh interface (<code>tailscale0</code>) across CGNAT <code>100.64.0.0/10</code>
+              <div class="hw-throttle-pills" id="hw-throttle-pills">
+                ${renderThrottlePillsHtml(th)}
               </div>
             </div>
           </div>
+        `
+            : ''
+        }
 
-          <div class="hw-ts-metrics">
-            <div class="hw-ts-stat">
-              <span class="hw-ts-stat-label">Tailscale IPv4</span>
-              <span class="hw-ts-stat-val" style="color:#38bdf8;">${escapeHtml(tsIp)}</span>
-            </div>
-            <div class="hw-ts-stat">
-              <span class="hw-ts-stat-label">MagicDNS Hostname</span>
-              <span class="hw-ts-stat-val" style="color:#e2e8f0;">${escapeHtml(tsMagicDns)}</span>
-            </div>
-            <div class="hw-ts-stat">
-              <span class="hw-ts-stat-label">Tunnel Mode</span>
-              <span class="hw-ts-stat-val" style="color:${isDerpRelay ? '#fbbf24' : '#34d399'};">${escapeHtml(tsTunnelModeLabel)}</span>
-            </div>
-            <div class="hw-ts-stat">
-              <span class="hw-ts-stat-label">tailscale0 Live Throughput</span>
-              <span class="hw-ts-stat-val">
-                <span style="color:#34d399;">↓ ${tsRxKbps} KB/s</span> • <span style="color:#38bdf8;">↑ ${tsTxKbps} KB/s</span>
-              </span>
-            </div>
-            <button type="button" class="hw-btn" id="hw-btn-open-ts-studio" title="Open Tailscale Mesh & Kali NetSec Studio">
-              🔗 Mesh & NetSec Studio
-            </button>
-          </div>
-        </div>
-
-        <!-- Power & Thermal Health Decoder (vcgencmd get_throttled) -->
-        <div class="hw-throttle-bar" id="hw-throttle-bar">
-          <div class="hw-throttle-title">
-            <span>⚡ Power & Thermal Decoder (<code>vcgencmd get_throttled</code>)</span>
-            <span style="font-family:'JetBrains Mono',Consolas,monospace;padding:2px 8px;border-radius:5px;background:#090d16;color:${th.healthy ? '#10b981' : '#f59e0b'};border:1px solid #1e293b;">
-              ${escapeHtml(th.rawHex)}
-            </span>
-          </div>
-          <div class="hw-throttle-pills">
-            <span class="hw-health-pill ${th.underVoltage ? 'crit' : 'ok'}">
-              ${th.underVoltage ? '✖ Under-Voltage: DETECTED' : '✔ Under-Voltage: Healthy (5.1V)'}
-            </span>
-            <span class="hw-health-pill ${th.freqCapped ? 'warn' : 'ok'}">
-              ${th.freqCapped ? '▲ ARM Freq Capped: YES' : '✔ ARM Frequency Capped: Nominal'}
-            </span>
-            <span class="hw-health-pill ${th.throttledNow ? 'crit' : 'ok'}">
-              ${th.throttledNow ? '✖ Currently Throttled: ACTIVE' : '✔ Currently Throttled: No (0x0)'}
-            </span>
-            <span class="hw-health-pill ${th.softTempLimit ? 'warn' : 'ok'}">
-              ${th.softTempLimit ? '▲ Soft Temp Limit: ACTIVE' : '✔ Soft Temp Limit: Clear'}
-            </span>
-          </div>
-        </div>
-
-        <!-- Section 1: Real-Time Rolling Sparkline Charts & Gauges -->
+        <!-- Section 1: Scannable Telemetry Cards -->
         <div class="hw-telemetry-grid" id="hw-telemetry-cards">
           <!-- CPU Card -->
           <div class="hw-card">
             <div class="hw-card-head">
-              <span class="hw-card-title">CPU Load & 4-Core Cortex-A76</span>
-              <span class="hw-card-metric" style="color:#06b6d4;">${Number(t.cpu?.usagePercent ?? 0).toFixed(1)}%</span>
+              <span class="hw-card-title">CPU Load</span>
+              <span class="hw-card-metric" id="hw-cpu-metric" style="color:#06b6d4;">${Number(t.cpu?.usagePercent ?? 0).toFixed(1)}%</span>
             </div>
-            <div class="hw-sparkline-box">
+            <div class="hw-sparkline-box" id="hw-cpu-spark">
               ${buildSparklineSvg(state.history.cpu, '#06b6d4', 100)}
             </div>
-            <div class="hw-cores-grid">
-              ${cores
-                .map(
-                  (cPct, idx) => `
-                <div class="hw-core-item">
-                  <div class="hw-core-top">
-                    <span>Core ${idx}</span>
-                    <span>${Number(cPct).toFixed(0)}%</span>
-                  </div>
-                  <div class="hw-bar-track">
-                    <div class="hw-bar-fill" style="width:${Math.min(100, Math.max(0, Number(cPct)))}%;background:#06b6d4;"></div>
-                  </div>
-                </div>
-              `
-                )
-                .join('')}
+            <div class="hw-cores-grid" id="hw-cpu-cores" ${cores.length ? '' : 'style="display:none;"'}>
+              ${renderCoresHtml(cores)}
             </div>
-            <div class="hw-sub-row">
-              <span>Load Avg: <strong>${(t.cpu?.loadAvg || [0.3, 0.25, 0.2]).join(' / ')}</strong></span>
-              <span>Clock: <strong>${t.cpu?.freqMhz || 2400} MHz</strong></span>
+            <div class="hw-sub-row" id="hw-cpu-sub">
+              <span>Load Avg: <strong>${(t.cpu?.loadAvg || [0, 0, 0]).join(' / ')}</strong></span>
+              <span>Clock: <strong>${t.cpu?.freqMhz || 0} MHz</strong></span>
             </div>
           </div>
 
           <!-- SoC Temperature Card -->
           <div class="hw-card">
             <div class="hw-card-head">
-              <span class="hw-card-title">SoC Thermal Sensor</span>
-              <span class="hw-card-metric" style="color:${tempColor};">${tempC.toFixed(1)}°C</span>
+              <span class="hw-card-title">SoC Thermal</span>
+              <span class="hw-card-metric" id="hw-temp-metric" style="color:${tempColor};">${tempC.toFixed(1)}°C</span>
             </div>
-            <div class="hw-sparkline-box">
+            <div class="hw-sparkline-box" id="hw-temp-spark">
               ${buildSparklineSvg(state.history.temp, tempColor, 95)}
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px;">
-              <div class="hw-sub-row">
-                <span>Thermal Zone Band</span>
-                <strong style="color:${tempColor};">${tempStatusLabel}</strong>
-              </div>
-              <div class="hw-bar-track" style="height:8px;">
-                <div class="hw-bar-fill" style="width:${Math.min(100, Math.max(5, (tempC / 85) * 100))}%;background:${tempColor};"></div>
-              </div>
-              <div class="hw-sub-row">
-                <span>Active Cooling Fan</span>
-                <strong>${Number(t.thermal?.fanRpm ?? 1800)} RPM</strong>
-              </div>
-              <div class="hw-sub-row">
-                <span>Throttle Threshold</span>
-                <strong>80.0°C (Max 85.0°C)</strong>
-              </div>
+            <div id="hw-temp-details" style="display:flex;flex-direction:column;gap:8px;margin-top:2px;">
+              ${renderTempDetailsHtml(t, tempC, tempColor, tempStatusLabel)}
             </div>
           </div>
 
           <!-- Memory & Swap Card -->
           <div class="hw-card">
             <div class="hw-card-head">
-              <span class="hw-card-title">LPDDR4X RAM & Swap</span>
-              <span class="hw-card-metric" style="color:#10b981;">${Number(t.memory?.usagePercent ?? 22).toFixed(1)}%</span>
+              <span class="hw-card-title">Memory &amp; Swap</span>
+              <span class="hw-card-metric" id="hw-ram-metric" style="color:#10b981;">${Number(t.memory?.usagePercent ?? 0).toFixed(1)}%</span>
             </div>
-            <div class="hw-sparkline-box">
+            <div class="hw-sparkline-box" id="hw-ram-spark">
               ${buildSparklineSvg(state.history.ram, '#10b981', 100)}
             </div>
-            <div style="display:flex;flex-direction:column;gap:7px;">
-              <div class="hw-bar-track" style="height:8px;display:flex;">
-                <div style="width:${((t.memory?.usedMb || 1800) / Math.max(1, t.memory?.totalMb || 8192)) * 100}%;background:#10b981;" title="Used RAM"></div>
-                <div style="width:${((t.memory?.cachedMb || 2000) / Math.max(1, t.memory?.totalMb || 8192)) * 100}%;background:#06b6d4;opacity:0.55;" title="Page Cache"></div>
-              </div>
-              <div class="hw-sub-row">
-                <span>Used: <strong>${t.memory?.usedMb || 0} MB</strong></span>
-                <span>Cached: <strong>${t.memory?.cachedMb || 0} MB</strong></span>
-                <span>Free: <strong>${t.memory?.freeMb || 0} MB</strong></span>
-              </div>
-              <div class="hw-sub-row">
-                <span>Total RAM: <strong>${t.memory?.totalMb || 8192} MB</strong></span>
-                <span>Swap: <strong>${t.memory?.swapUsedMb ?? 0} / ${t.memory?.swapTotalMb ?? 2048} MB</strong></span>
-              </div>
+            <div id="hw-ram-details" style="display:flex;flex-direction:column;gap:7px;">
+              ${renderRamDetailsHtml(t)}
             </div>
           </div>
 
           <!-- Storage & Network Live Card -->
           <div class="hw-card">
             <div class="hw-card-head">
-              <span class="hw-card-title">Storage Mounts & Live Network I/O</span>
-              <span style="font-size:11px;color:#34d399;font-weight:700;">NVMe / microSD + LAN</span>
+              <span class="hw-card-title">Storage &amp; Network</span>
+              <span style="font-size:11px;color:#34d399;font-weight:700;">Live I/O</span>
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${disks
-                .map(
-                  (d) => `
-                <div style="background:rgba(15,23,42,0.7);border:1px solid #1e293b;border-radius:6px;padding:6px 8px;">
-                  <div class="hw-sub-row" style="margin-bottom:4px;">
-                    <span><strong>${escapeHtml(d.mount)}</strong> <span style="color:#64748b;">(${escapeHtml(d.device || d.fstype || 'ext4')})</span></span>
-                    <span><strong>${Number(d.usedGb ?? 0).toFixed(2)}</strong> / ${Number(d.totalGb ?? 0).toFixed(1)} GB (${Number(d.usagePercent ?? 0).toFixed(0)}%)</span>
-                  </div>
-                  <div class="hw-bar-track">
-                    <div class="hw-bar-fill" style="width:${Math.min(100, Number(d.usagePercent || 0))}%;background:#ff2a6d;"></div>
-                  </div>
-                </div>
-              `
-                )
-                .join('')}
-
-              ${netIfaces
-                .map((iface) => {
-                  const hasWifi = iface.signalDbm !== undefined && iface.signalDbm !== null;
-                  const wifiQuality = hasWifi
-                    ? Math.max(0, Math.min(100, 2 * (Number(iface.signalDbm) + 100)))
-                    : null;
-                  return `
-                  <div style="background:rgba(15,23,42,0.7);border:1px solid #1e293b;border-radius:6px;padding:6px 8px;">
-                    <div class="hw-sub-row">
-                      <span><strong>${escapeHtml(iface.name)}</strong> (${escapeHtml(iface.ip || 'No IP')})</span>
-                      <span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:11px;">
-                        <span style="color:#34d399;">↓ ${Number(iface.rxKbps ?? 0).toFixed(1)} KB/s</span> •
-                        <span style="color:#38bdf8;">↑ ${Number(iface.txKbps ?? 0).toFixed(1)} KB/s</span>
-                      </span>
-                    </div>
-                    ${
-                      hasWifi
-                        ? `
-                      <div class="hw-sub-row" style="margin-top:4px;align-items:center;">
-                        <span>Wi-Fi Signal: <strong>${iface.signalDbm} dBm (${wifiQuality}%)</strong></span>
-                        <div class="hw-bar-track" style="width:90px;">
-                          <div class="hw-bar-fill" style="width:${wifiQuality}%;background:#10b981;"></div>
-                        </div>
-                      </div>
-                    `
-                        : ''
-                    }
-                  </div>
-                `;
-                })
-                .join('')}
+            <div id="hw-disks-net" style="display:flex;flex-direction:column;gap:8px;">
+              ${renderDisksAndNetHtml(disks, netIfaces)}
             </div>
           </div>
         </div>
@@ -1308,18 +1395,11 @@
         <!-- Section 2: Interactive 40-Pin Physical GPIO Header Controller -->
         <div class="hw-gpio-section">
           <div class="hw-gpio-header-bar">
-            <div>
-              <div style="font-size:15px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span>🎛️ Interactive 40-Pin Physical GPIO Header (J8 Board Layout)</span>
-                ${
-                  isKaliOrVm
-                    ? `<span class="hw-gpio-mode-badge kali" id="hw-gpio-os-badge">🐉 Kali / Virtual Machine Mode — 40-Pin GPIO Header running in Virtual Hardware Emulation Mode</span>`
-                    : `<span class="hw-gpio-mode-badge pi" id="hw-gpio-os-badge">🍓 Physical J8 40-Pin Header</span>`
-                }
-              </div>
-              <div style="font-size:12px;color:#94a3b8;margin-top:2px;">
-                Click any GPIO pin on the dual-row physical header to inspect or toggle Mode (IN/OUT), Output Level (3.3V/0V), and Pull Resistors.
-              </div>
+            <div style="font-size:14.5px;font-weight:800;color:#f8fafc;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>40-Pin GPIO Header</span>
+              <span class="hw-gpio-mode-badge ${isKaliOrVm ? 'kali' : 'pi'}" id="hw-gpio-os-badge">
+                ${isKaliOrVm ? 'Emulated' : 'Physical J8'}
+              </span>
             </div>
 
             <div class="hw-filter-group" id="hw-gpio-filters">
@@ -1336,28 +1416,28 @@
           </div>
 
           <div class="hw-legend-row">
-            <span><i class="hw-legend-dot" style="background:#f59e0b;"></i>3.3V Power</span>
-            <span><i class="hw-legend-dot" style="background:#ef4444;"></i>5V Power</span>
-            <span><i class="hw-legend-dot" style="background:#475569;"></i>Ground (GND)</span>
-            <span><i class="hw-legend-dot" style="background:#10b981;"></i>GPIO HIGH (3.3V)</span>
-            <span><i class="hw-legend-dot" style="background:#f43f5e;"></i>GPIO LOW (0V)</span>
-            <span><i class="hw-legend-dot" style="background:#a855f7;"></i>HAT ID EEPROM</span>
+            <span><i class="hw-legend-dot" style="background:#f59e0b;"></i>3.3V</span>
+            <span><i class="hw-legend-dot" style="background:#ef4444;"></i>5V</span>
+            <span><i class="hw-legend-dot" style="background:#475569;"></i>GND</span>
+            <span><i class="hw-legend-dot" style="background:#10b981;"></i>HIGH</span>
+            <span><i class="hw-legend-dot" style="background:#f43f5e;"></i>LOW</span>
+            <span><i class="hw-legend-dot" style="background:#a855f7;"></i>EEPROM</span>
           </div>
 
           <div class="hw-gpio-layout">
             <!-- Left: Authentic 40-Pin Dual-Row PCB Header -->
             <div class="hw-board-pcb">
               <div class="hw-board-silk">
-                <span>◀ ODD PINS (1 .. 39)</span>
-                <span>RASPBERRY PI J8 40-PIN HEADER</span>
-                <span>EVEN PINS (2 .. 40) ▶</span>
+                <span>ODD (1..39)</span>
+                <span>J8 40-PIN HEADER</span>
+                <span>EVEN (2..40)</span>
               </div>
               <div class="hw-pin-rows" id="hw-gpio-pin-grid">
                 ${pinPairsHtml.join('')}
               </div>
             </div>
 
-            <!-- Right: Pin Control Inspector + Quick GPIO Macros -->
+            <!-- Right: Pin Control Inspector + Quick GPIO Utilities -->
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div id="hw-gpio-inspector">
                 ${renderSelectedPinInspector()}
@@ -1365,12 +1445,12 @@
 
               <div class="hw-inspector-card" style="gap:10px;">
                 <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;">
-                  Quick GPIO Utilities
+                  Utilities
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                  <button type="button" class="hw-btn" id="hw-btn-gpio-refresh">↻ Sync Pin States</button>
-                  <button type="button" class="hw-btn" id="hw-btn-all-low">⬇ Pull All Outputs LOW</button>
-                  <button type="button" class="hw-btn" id="hw-btn-run-pinout">🖥 Run 'pinout' in Terminal</button>
+                  <button type="button" class="hw-btn" id="hw-btn-gpio-refresh">↻ Sync Pins</button>
+                  <button type="button" class="hw-btn" id="hw-btn-all-low">⬇ All LOW</button>
+                  <button type="button" class="hw-btn" id="hw-btn-run-pinout">🖥 pinout</button>
                 </div>
               </div>
             </div>
@@ -1383,6 +1463,14 @@
   }
 
   function bindEvents(mount) {
+    const detailsBtn = mount.querySelector('#hw-btn-details-toggle');
+    if (detailsBtn) {
+      detailsBtn.addEventListener('click', () => {
+        state.detailsOpen = !state.detailsOpen;
+        renderFullMount();
+      });
+    }
+
     const streamBtn = mount.querySelector('#hw-btn-stream-toggle');
     if (streamBtn) {
       streamBtn.addEventListener('click', () => {
@@ -1399,19 +1487,7 @@
     if (refreshBtn) {
       refreshBtn.addEventListener('click', async () => {
         await Promise.all([refreshTelemetry(), refreshGpio()]);
-        showToast('Telemetry and 40-pin GPIO states refreshed', 'success');
-      });
-    }
-
-    const openTsStudioBtn = mount.querySelector('#hw-btn-open-ts-studio');
-    if (openTsStudioBtn) {
-      openTsStudioBtn.addEventListener('click', () => {
-        if (window.PiApp && typeof window.PiApp.switchView === 'function') {
-          window.PiApp.switchView('system');
-        }
-        if (window.PiSystem && typeof window.PiSystem.switchTab === 'function') {
-          window.PiSystem.switchTab('tailscale');
-        }
+        showToast('Telemetry and GPIO refreshed', 'success');
       });
     }
 
@@ -1558,20 +1634,28 @@
     updateHeaderPills(t);
 
     const mount = document.getElementById('hardware-mount');
-    if (mount) {
-      renderFullMount();
+    const isHardwareView = !window.PiApp?.state?.activeView || window.PiApp.state.activeView === 'hardware';
+    if (mount && isHardwareView) {
+      // Patch telemetry DOM in-place so GPIO clicks and scroll position are never disrupted
+      if (!patchTelemetryDom(t)) {
+        renderFullMount();
+      }
     }
   }
 
   async function refreshTelemetry() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      state.telemetry = null;
+      renderFullMount();
+      return null;
+    }
     try {
-      const sessionId = getSessionId();
-      const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const query = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/telemetry${query}`);
       renderTelemetryUpdate(res);
       return state.telemetry;
     } catch (err) {
-      // Render fallback UI if not yet rendered
       const mount = document.getElementById('hardware-mount');
       if (mount && !mount.innerHTML.trim()) {
         renderFullMount();
@@ -1581,9 +1665,13 @@
   }
 
   async function refreshGpio() {
+    const sessionId = getSessionId();
+    if (!sessionId) {
+      renderFullMount();
+      return state.pins;
+    }
     try {
-      const sessionId = getSessionId();
-      const query = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
+      const query = `?sessionId=${encodeURIComponent(sessionId)}`;
       const res = await apiCall(`/api/gpio${query}`);
       const list = res?.pins || res?.header || res?.gpio || res?.data || (Array.isArray(res) ? res : null);
       if (list) {
@@ -1599,9 +1687,13 @@
 
   function subscribeTelemetryWs() {
     const sessionId = getSessionId();
+    if (!sessionId) {
+      state.subscribedSessionId = null;
+      return;
+    }
     const msg = {
       type: 'telemetry:subscribe',
-      sessionId: sessionId || undefined,
+      sessionId,
       intervalMs: 2000
     };
     try {
@@ -1629,17 +1721,35 @@
 
       if (window.PiApp && typeof window.PiApp.onWs === 'function') {
         window.PiApp.onWs('telemetry:update', (msg) => {
-          if (!state.autoStream) return;
+          if (!state.autoStream || !getSessionId()) return;
           renderTelemetryUpdate(msg?.data || msg?.telemetry || msg);
         });
       }
 
+      window.addEventListener('pipulse:session-changed', (e) => {
+        const sess = e && e.detail;
+        if (!sess) {
+          state.telemetry = null;
+          state.history = { cpu: [], temp: [], ram: [] };
+          state.subscribedSessionId = null;
+          renderFullMount();
+        } else {
+          state.telemetry = null;
+          state.history = { cpu: [], temp: [], ram: [] };
+          subscribeTelemetryWs();
+          if (window.PiApp?.state?.activeView === 'hardware') {
+            refreshTelemetry();
+            refreshGpio();
+          }
+        }
+      });
+
       // Periodic check to ensure WS subscription stays active and fallback poll if needed
       if (state.pollTimer) clearInterval(state.pollTimer);
       state.pollTimer = setInterval(() => {
-        if (!state.autoStream) return;
         const currentSession = getSessionId();
-        if (currentSession && state.subscribedSessionId !== currentSession) {
+        if (!state.autoStream || !currentSession) return;
+        if (state.subscribedSessionId !== currentSession) {
           subscribeTelemetryWs();
         }
         const ws = window.PiApp?.state?.ws || window.PiApp?.ws;
@@ -1649,9 +1759,11 @@
       }, 3000);
     }
 
-    subscribeTelemetryWs();
-    refreshTelemetry();
-    refreshGpio();
+    if (getSessionId()) {
+      subscribeTelemetryWs();
+      refreshTelemetry();
+      refreshGpio();
+    }
   }
 
   window.PiHardware = {

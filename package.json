@@ -1,7 +1,7 @@
 {
   "name": "pipulse-studio",
-  "version": "1.0.0",
-  "description": "PiPulse Studio — Comprehensive Windows Desktop Studio for Raspberry Pi SSH, Terminal, Bidirectional SFTP Drag-and-Drop, GPIO & System Management",
+  "version": "2.0.0",
+  "description": "PiPulse Studio — Windows Desktop Control Center for Raspberry Pi SSH, Multi-Tab Terminal, Bidirectional SFTP, Live Telemetry, 40-Pin GPIO & System Studio",
   "main": "main.js",
   "type": "commonjs",
   "scripts": {
