@@ -5,9 +5,9 @@ Native Kotlin & Jetpack Compose Android companion app for connecting directly fr
 ## Key Features
 - **Gmail Vault Sign-In (`AES-256-GCM`)**: Sign in with `@gmail.com` / `@googlemail.com` (or pick a Google account from your phone) with an optional 4–6 digit Vault PIN. All saved SSH passwords, private keys, devices, quick commands, and cloud notes are encrypted on-device using the **Android Keystore**.
 - **Devices**: Add and manage Raspberry Pi and Kali Linux SSH targets (Password or Private Key PEM), connect in one tap, and inspect live hardware vitals (`CPU %`, `TEMP °C`, `RAM`, `DISK %`, uptime, kernel, and Tailscale IP).
-- **Interactive SSH Terminal**: Full PTY shell (`xterm`) with quick accessory keys (`CTRL+C`, `TAB`, `SUDO`, `Clear`) and a collapsible **Quick Commands (`⚡`)** sheet.
+- **Interactive SSH Terminal**: Full PTY shell (`xterm`) with automatic channel-ready synchronization, quick accessory keys (`CTRL+C`, `TAB`, `SUDO`, `Clear`), and a collapsible **Quick Commands (`⚡`)** sheet.
 - **SFTP File Browser**: Browse remote directories with clickable breadcrumbs, **Upload from Phone**, **Download to `Downloads/PiPulse/`**, create folders, view/edit remote text & config files, and delete entries.
-- **Control**: Segmented controls for **Services (`systemctl`)**, **Tailscale & Network (`tailscale status` / `ip`)**, and **GPIO (`pinctrl` / `raspi-gpio`)**.
+- **Control**: Segmented controls for **Services (`systemctl`)**, **Tailscale & Network (`tailscale status` / `ip`)**, and **GPIO (`pinctrl` / `raspi-gpio`)** — with automatic password-assisted `sudo` fallback for non-passwordless hosts.
 
 ---
 
