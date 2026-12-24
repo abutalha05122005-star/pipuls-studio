@@ -1,21 +1,12 @@
-# Dependencies
 node_modules/
-
-# User runtime history & local profiles
-data/history.json
-data/*.json
-data/.vault.key
-!data/.gitkeep
-
-# Logs
+out/
+dist/
 *.log
-npm-debug.log*
 
-# OS generated files
-.DS_Store
-Thumbs.db
-desktop.ini
+# Version 2 kept devices, passwords and their key here. Never commit them.
+/data/
 
-# Editor directories
-.vscode/
-.idea/
+# Signing keys
+*.jks
+*.keystore
+keystore.properties

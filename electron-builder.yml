@@ -1,0 +1,47 @@
+appId: com.pipulse.studio
+productName: PiPulse Studio
+copyright: Copyright © 2026 Abutalha
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - '!out/renderer/licenses.md'
+  - resources/**
+  - package.json
+  # Optional speed-ups compiled for the machine that builds the app. The pure JavaScript versions are used instead.
+  - '!**/node_modules/cpu-features/**'
+  - '!**/node_modules/nan/**'
+  - '!**/node_modules/ssh2/lib/protocol/crypto/build/**'
+  - '!**/node_modules/ssh2/{test,examples}/**'
+extraFiles:
+  - from: out/renderer/licenses.md
+    to: THIRD-PARTY-LICENSES.md
+  - from: LICENSE
+    to: LICENSE.txt
+npmRebuild: false
+asar: true
+electronLanguages: [en-US, en-GB]
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PiPulse Studio
+  # Saved devices stay when the app is removed, so reinstalling does not lose them.
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+  artifactName: PiPulse-Studio-Setup-${version}.${ext}
+publish: null

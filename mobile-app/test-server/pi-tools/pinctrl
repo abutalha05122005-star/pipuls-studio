@@ -1,0 +1,26 @@
+#!/bin/bash
+# Keeps pin states in a file and prints them in the format of raspberrypi/utils pinctrl.
+# This user is not in the gpio group.
+[ "$(id -un)" = pitest ] && { echo 'Must be root'; exit 1; }
+state=/tmp/pipulse-pins
+if [ ! -f $state ]; then
+  for n in $(seq 2 27); do echo "$n ip pd lo"; done > $state
+  sed -i 's/^2 .*/2 a0 pu hi/; s/^3 .*/3 a0 pu hi/; s/^17 .*/17 op pn hi/' $state
+  chmod 666 $state
+fi
+if [ "$1" = get ]; then
+  while read -r n mode pull level; do
+    drive="  "; func=none
+    case $mode in ip) func=input ;; op) func=output; [ "$level" = hi ] && drive=dh || drive=dl ;; a0) func=SDA1 ;; esac
+    printf '%2d: %2s %s %s | %s // GPIO%d = %s\n' "$n" "$mode" "$drive" "$pull" "$level" "$n" "$func"
+  done < $state
+elif [ "$1" = set ]; then
+  pin=$2; shift 2
+  read -r _ mode pull level < <(grep "^$pin " $state)
+  for a in "$@"; do
+    case $a in ip|op) mode=$a ;; pu|pd|pn) pull=$a ;;
+      dh|dl) [ "$mode" = op ] || { echo "Can't set pin value, not an output"; exit 1; }; [ $a = dh ] && level=hi || level=lo ;;
+    esac
+  done
+  new=$(sed "s/^$pin .*/$pin $mode $pull $level/" $state); echo "$new" > $state
+fi

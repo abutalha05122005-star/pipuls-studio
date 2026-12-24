@@ -1,0 +1,11 @@
+#!/bin/bash
+# Two made-up devices in the format of tailscale.
+case $1 in
+  status) cat <<'J'
+{"BackendState":"Running","Self":{"HostName":"raspberrypi","DNSName":"raspberrypi.example.ts.net.","OS":"linux","TailscaleIPs":["100.101.102.103"],"Online":true},
+"Peer":{"a":{"HostName":"laptop","DNSName":"laptop.example.ts.net.","OS":"windows","TailscaleIPs":["100.101.102.104"],"Online":true},"b":{"HostName":"nas","DNSName":"nas.example.ts.net.","OS":"linux","TailscaleIPs":["100.101.102.105"],"Online":false}}}
+J
+  ;;
+  ping) [ "${*: -1}" = 100.101.102.104 ] && echo "pong from laptop (100.101.102.104) via 192.168.1.20:41641 in 5ms" || { echo "timed out"; exit 1; } ;;
+  ip) echo 100.101.102.103 ;;
+esac

@@ -1,6 +1,36 @@
 # Changelog
 
-All notable changes to **PiPulse Studio** are documented in this file.
+From version 3 on, the Android app has [its own changelog](mobile-app/CHANGELOG.md).
+
+## 3.0.1
+
+Fixes from the first run on Windows 11 with a Raspberry Pi 5.
+
+- GPIO pins were not shown when `pinctrl` is in `/usr/local/bin` and needs root, as on Kali.
+- Small disks such as `/boot/firmware` showed a rounded size.
+- **Desktop**, **Documents** and **Pictures** in Files open the right folder when OneDrive moved it.
+- **Find devices** searches up to 1,022 addresses instead of 254, which covers larger home networks.
+- Small display faults in the import message, the search results, the open ports and the empty device list.
+
+## 3.0.0
+
+A full rebuild with the same features as version 2.
+
+### Changed
+- Ships as one Windows installer. Node.js is no longer needed.
+- There is no local web server any more, so the tray items "Open in browser" and "Restart backend" are gone.
+- Data moved from the app folder to `%APPDATA%\PiPulse Studio\data`, away from OneDrive. Devices can be imported from version 2.
+- Passwords are encrypted with Windows DPAPI, instead of a key file stored next to them.
+- Unknown devices are only trusted after you confirm the fingerprint.
+- Closing the window quits the app. It asks first while tunnels or transfers are running.
+- To drag a file from a device to Explorer, choose **Drag to Explorer** first, which prepares a copy.
+- `Ctrl+K` and `Ctrl+1` to `Ctrl+5` go to the shell while you type in a terminal. Use `Ctrl+Shift+P` and `Alt+1` to `Alt+5` there.
+
+### Fixed
+- A damaged data file is kept and reported. Version 2 treated it as empty and then overwrote it.
+- Files are written in full before they replace the old one, so a crash can't leave half a file.
+- Saving a file or schedule that changed on the device in the meantime asks before overwriting.
+- A Pi setting that can't be read is shown as unavailable. Version 2 showed it as off.
 
 ## [2.0.0] - 2026-11-29 — Final Polished Release (Zero-Bloat Desktop + Standalone Android)
 
@@ -57,7 +87,7 @@ All notable changes to **PiPulse Studio** are documented in this file.
   - Dedicated touch-first mobile application designed for iOS and Android phones with a 5-tab frosted-glass bottom thumb navigation bar (`🏠 Hub`, `⚡ Terminal`, `📁 Files`, `🎛️ Control`, `👤 Account`), installable Web App Manifest (`manifest.json`), and network-first Service Worker (`sw.js`).
   - Live 2×2 Vitals Bento Grid (CPU load, SoC temperature & health badge, RAM usage, disk & `tailscale0` throughput), 1-tap device switching between Raspberry Pi 5 and Kali Linux Tailscale VM, and 6 quick-action hardware tiles.
 - **Gmail Sign-In & Encrypted Per-User Workspace Sync (`src/backend/mobile-auth.js`)**:
-  - Strict `@gmail.com` / `@googlemail.com` authentication (`POST /api/mobile/auth/gmail`) with 1-tap preset accounts (`abutalha0512@gmail.com`, `pi.commander@gmail.com`), optional 4–6 digit salted SHA-256 vault PIN, and HMAC-SHA256 signed session tokens.
+  - Strict `@gmail.com` / `@googlemail.com` authentication (`POST /api/mobile/auth/gmail`) with 1-tap preset accounts, optional 4–6 digit salted SHA-256 vault PIN, and HMAC-SHA256 signed session tokens.
   - Per-user encrypted workspace vault (`data/mobile-users.json`) syncing saved **Raspberry Pi & Kali Tailscale profiles**, **Favorite Quick Macros**, **Gmail Cloud Clipboard & Notes** (with 1-tap copy and terminal execution), and **Pinned Remote Files** (`GET /api/mobile/auth/me`, `GET / POST /api/mobile/workspace`).
 - **Touch SSH Terminal with Tactile Accessory Key Bar**:
   - Full-duplex mobile WebSocket PTY terminal with automatic REST `/api/exec` fallback, command history, and a tactile horizontal key bar (`ESC`, `TAB`, `CTRL+C`, `SUDO`, `▲ UP`, `▼ DOWN`, `tailscale status`, `nmap -F`, `htop`, `clear`) with haptic feedback (`navigator.vibrate`).

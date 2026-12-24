@@ -1,132 +1,75 @@
-<div align="center">
+# PiPulse Studio
 
-![PiPulse Studio Hero Banner](assets/hero-banner.svg)
+A Windows desktop app for managing Raspberry Pi and other Linux machines over SSH: terminal, files, live health, GPIO pins and system settings in one window.
 
-[![Version: 2.0.0 Final](https://img.shields.io/badge/Release-v2.0.0%20Final-ff2a6d?style=for-the-badge)](CHANGELOG.md)
-[![Platform: Windows 10/11](https://img.shields.io/badge/Desktop-Windows%2010%20%2F%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](#-getting-started--installation)
-[![Mobile: Native Android APK](https://img.shields.io/badge/Mobile-Native%20Android%20APK-3ddc84?style=for-the-badge&logo=android&logoColor=white)](#-standalone-android-app-mobile-app)
-[![Targets: Raspberry Pi 5 / 4 / Zero 2W](https://img.shields.io/badge/Targets-Raspberry%20Pi%205%20%7C%204B%20%7C%20Zero%202W-C51A4A?style=for-the-badge&logo=raspberrypi&logoColor=white)](#4-real-time-telemetry-thermal-throttling-decoder--interactive-40-pin-physical-gpio-header)
-[![Tailscale Mesh & Linux VMs](https://img.shields.io/badge/Tailscale%20Mesh-100.x.y.z%20%26%20Linux%20VMs-06b6d4?style=for-the-badge&logo=tailscale&logoColor=white)](#5-system-studio-processes-systemd-tunnels-tailscale--cron)
-[![Security: AES-256-GCM + A+ Hardened](https://img.shields.io/badge/Security-AES--256--GCM%20%2B%20TOFU%20SHA--256-10b981?style=for-the-badge&logo=letsencrypt&logoColor=white)](#6-security--hardening-architecture)
-[![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
+PiPulse connects straight from your PC to the device. It has no account, no cloud service and no usage tracking. It is not affiliated with Raspberry Pi Ltd.
 
-**A clean, zero-bloat Windows desktop studio (`PiPulseStudio.exe`) — plus a standalone native Android app (`mobile-app/PiPulseMobile.apk`) — for managing Raspberry Pi boards, Tailscale Mesh nodes, and Linux VMs over direct SSH2 & SFTP.**
+There is also a separate Android app that works without the PC. It is in [mobile-app](mobile-app/README.md).
 
-</div>
+![The GPIO view, with the 40-pin header and the settings of one pin](docs/images/desktop-gpio.png)
 
----
+## What it does
 
-## 🍓 What is PiPulse Studio?
+- **Devices.** Save machines with a password, a key file or Tailscale SSH. Scan your network and tailnet to find new ones.
+- **Terminal.** Several tabs per device, find, copy and paste, saved commands and command history. After a lost connection, reconnect with one click.
+- **Files.** Your PC and the device side by side. Upload, download, rename, delete, change permissions, and edit text files, with `sudo` when a file needs it. Drag files in from Explorer.
+- **GPIO & Health.** CPU per core, temperature, throttling, memory, disks, network and fan speed. A 40-pin header where you set mode, level and pull.
+- **System.** Processes, services and their logs, SSH tunnels, open ports, Tailscale, port scan, scheduled jobs, Raspberry Pi settings, restart and shut down.
+- **Security.** Shows which device identities you trust and which passwords are saved.
 
-Managing a headless Raspberry Pi from Windows usually means juggling PuTTY, WinSCP, pinout charts, and repetitive `vcgencmd` / `systemctl` commands.
+## Install
 
-**PiPulse Studio v2.0.0** unifies that workflow into a clean, dark-glass Windows desktop control center (`PiPulseStudio.exe`) built for real hardware — with zero demo bloatware, persistent SFTP channels, password-assisted `sudo` elevation, interactive PTY terminal, live SoC telemetry, 40-pin J8 GPIO control, and a full System Studio.
+Published installers are under [Releases](https://github.com/abutalha05122005-star/pipuls-studio/releases). If there is none for this version yet, build it as described under [Develop](#develop).
 
-For on-the-go management from a phone, the repository also includes a **completely separate native Android app** (`mobile-app/PiPulseMobile.apk`, Jetpack Compose + direct JSch SSH/SFTP) that connects directly to your Raspberry Pi without needing a PC server.
+Run `PiPulse-Studio-Setup-3.0.1.exe`. It installs for your Windows account and needs no administrator rights.
 
----
+Builds that are not code signed make Windows SmartScreen show "Windows protected your PC". Choose **More info**, then **Run anyway**, only if you got the file from someone you trust.
 
-## 📸 Visual Interface Tour
+The device needs an SSH server. On Raspberry Pi OS, turn it on with `sudo raspi-config`, **Interface Options**, **SSH**.
 
-### 1. Mission Workspace — Split-View SSH Terminal & Dual-Pane SFTP Studio
-![PiPulse Studio Mission Workspace Preview](assets/ui-workspace-preview.svg)
+### Coming from version 2
 
-### 2. Real-Time Hardware Telemetry & Interactive 40-Pin Physical J8 GPIO Studio
-![PiPulse Studio Telemetry and 40-Pin GPIO Preview](assets/ui-gpio-telemetry-preview.svg)
+Open **Devices** and choose **Import from PiPulse 2**, then pick the old app's folder. Devices, saved commands and trusted identities are copied. The old folder is only read, never changed. Passwords can only be imported on the PC and Windows account that saved them.
 
----
+## Keyboard
 
-## ⚡ Core Capabilities
+| Keys | Action |
+| --- | --- |
+| `Ctrl+K`, or `Ctrl+Shift+P` inside a terminal | Search devices, screens and commands |
+| `Ctrl+1` to `Ctrl+5`, or `Alt+1` to `Alt+5` inside a terminal | Workspace, Terminal, Files, GPIO & Health, System |
+| `Ctrl+Shift+F` | Find in the terminal |
+| `Ctrl+C` with text selected, `Ctrl+V` | Copy and paste in the terminal |
+| `Ctrl+S` | Save the open file |
 
-### 1. 🔌 Connection Manager & LAN / Tailscale Discovery
-- **AES-256-GCM Encrypted Profile Vault**: Save multiple Raspberry Pi, Kali Linux, or Linux VM hosts with password, SSH private key (with built-in `~/.ssh` key picker), or Tailscale SSH authentication.
-- **1-Click Network Auto-Discovery**: Scans your local LAN subnet on port `22` and local Tailscale daemon (`tailscale status --json`) for reachable hosts.
-- **Smart Non-`pi` Home Path Detection**: Automatically detects `$HOME` on connect so custom usernames (e.g. `talha`, `ubuntu`, `kali`) open directly to their real home directory.
+## Where your data is
 
-### 2. 🖥️ Multi-Tab Interactive SSH Terminal & Macros Overlay
-- **Real Interactive WebSocket PTY**: Full keystroke streaming (arrow keys, Bash tab completion, `Ctrl+C`/`Ctrl+D`/`Ctrl+Z`/`Ctrl+L`, masked `sudo` prompts, and automatic `ResizeObserver` terminal resizing).
-- **Slide-Over Macros & History Drawer**: Collapsed by default behind **⚡ Macros & History** — opens as a crisp slide-over overlay in split workspace mode without crowding the shell.
+Saved devices, commands, history and trusted identities are in `%APPDATA%\PiPulse Studio\data`. They stay there if you uninstall. Delete that folder to remove them.
 
-### 3. 📂 4-Way Bidirectional SFTP File Manager + Local & Remote Code Editors
-- **Side-by-Side Local Windows ⇄ Remote SFTP Explorer**: Fixed-layout tables with zero column clipping, quick-jump drive/bookmark dropdowns, parent directory navigation, instant filename filtering, and safe delete confirmations.
-- **True 4-Way Drag & Drop**: Drag files between Local Windows, Remote SFTP, and external Windows File Explorer.
-- **Persistent SFTP Channels & Local/Remote Editors**: Reuses a persistent SSH SFTP channel per session for fast browsing; double-click local text files or remote files to edit inline (with `sudo` elevation support on remote files and visual octal `chmod` matrix).
-- **Windows Explorer Integration**: One-click **Explorer** button opens the active local file or directory natively via `explorer.exe`.
+Passwords are encrypted with Windows DPAPI, so only your Windows account on this PC can read them. See [SECURITY.md](SECURITY.md).
 
-### 4. 📊 Real-Time Telemetry & Interactive 40-Pin Physical GPIO Header
-- **Flicker-Free In-Place Live Metrics**: Per-core `/proc/stat` CPU deltas, SoC temperature sparkline, RAM/Swap bar, storage partitions, live `/proc/net/dev` RX/TX throughput, Wi-Fi signal strength (`dBm`), PWM fan RPM, and `vcgencmd get_throttled` bitmask health badges.
-- **Interactive 2×20 Physical J8 Header**: Click any GPIO pin (`GPIO2–GPIO27`) to toggle `INPUT`/`OUTPUT`, `HIGH (3.3V)`/`LOW (0V)`, and Pull-Up/Pull-Down via `pinctrl` (with automatic `raspi-gpio` / sysfs & `sudo` fallback).
+## Develop
 
-### 5. ⚙️ System Studio (Processes, Systemd, Tunnels, Tailscale & Cron)
-- **Lazy-Loaded Sub-Tabs**: Loads data on demand per active tab so SSH sessions stay fast and never saturate OpenSSH `MaxSessions`.
-- **Processes**: Sortable CPU/RAM table with `SIGTERM` / `SIGKILL` controls.
-- **Services**: Clean contextual `Start` / `Stop` / `Restart`, `Enable` / `Disable`, and live `journalctl` log viewer.
-- **Tunnels & Net**: Local SSH port forwarding (`-L`) with one-click browser launch + parsed listening socket table.
-- **Tailscale & Scan**: Tailnet peer table with WireGuard ping, Tailscale SSH activation, and on-demand Nmap / socket port scanning.
-- **Cron & Pi Config**: Visual crontab editor + `raspi-config` interface toggles (I2C, SPI, UART, 1-Wire, SSH, VNC, Camera, PWM Fan) and safe reboot/shutdown.
+You need Node.js 22.12 or newer.
 
-### 6. 🛡️ Security & Hardening Architecture
-- **AES-256-GCM Credential Vault (`data/profiles.json`)**: Passwords and key passphrases are encrypted at rest (`enc:gcm:v1:...`) with a 256-bit key derived via `crypto.scryptSync`. API responses strictly redact secrets.
-- **Loopback-Only Isolation (`127.0.0.1:3847`)**: Rejects non-loopback traffic, cross-origin CSRF (`Origin`), and DNS-rebinding (`Host`) requests with `HTTP 403`.
-- **TOFU `SHA-256` SSH Host Key Vault (`data/known_hosts.json`)**: Detects unexpected host key changes (MITM protection) with inspection and revocation in the **Security** modal.
-- **On-Demand Masked Secret Reveal**: Saved secrets and host-key fingerprints remain masked until explicitly toggled via loopback-only `POST /api/security/reveal-secret` (with 15-second auto-hide).
-
----
-
-## 📱 Standalone Android App (`mobile-app/`)
-
-`mobile-app/` is a completely independent native Android application (Kotlin + Jetpack Compose + JSch) packaged as **`mobile-app/PiPulseMobile.apk`**. It connects directly from your Android phone to any Raspberry Pi over Wi-Fi LAN or Tailscale with:
-- Direct SSH2 / SFTP (no Windows PC intermediary required)
-- Live telemetry dashboard, interactive shell (race-free auto-open), remote SFTP browser & editor, 40-pin GPIO controls, and systemd service management (with automatic password-assisted `sudo` fallback).
-
-To build the APK from source:
-```powershell
-cd mobile-app
-.\gradlew.bat testDebugUnitTest assembleDebug
+```sh
+npm ci
+npm run dev        # run the app and reload on changes
+npm run typecheck
+npm test           # unit tests, no server needed
+npm run dist       # build the installer into dist/
 ```
 
----
+| Tests | What they need |
+| --- | --- |
+| `npm test` | Nothing |
+| `npm run test:ssh` | `tests/ssh/server.sh`, which starts a real OpenSSH server. Use a disposable Linux container only |
+| `npm run test:app` | The same server, and `npm run build` first. Clicks through the real app |
+| `npm run check:device` | A real Raspberry Pi. See the top of `tests/device/device.test.ts` |
 
-## 🚀 Getting Started & Installation
+The code has three parts. `src/main` holds SSH, files and storage. `src/renderer` is the interface. `src/shared/contract.ts` lists every call between them, and each call is validated there.
 
-### Option 1: Native Windows Executable (`PiPulseStudio.exe`)
-1. Double-click **`PiPulseStudio.exe`** in the project root.
-   - Starts the local loopback engine on `127.0.0.1:3847`, places **PiPulse Studio** in the Windows System Tray, and opens a clean native desktop app window.
-2. *(Optional)* Run **`Install-PiPulse-Shortcuts.bat`** to create Desktop and Start Menu shortcuts.
+Before a release, go through [docs/release-checklist.md](docs/release-checklist.md).
 
-### Option 2: Developer CLI
-```powershell
-npm install
-npm run server      # Starts http://127.0.0.1:3847
-```
+## Licence
 
-### Rebuilding `PiPulseStudio.exe`
-Compiles directly using the built-in Windows .NET Framework C# compiler (`csc.exe`):
-```powershell
-npm run build:exe
-```
-
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut | Action |
-| :--- | :--- |
-| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Open **Global Command Palette** |
-| <kbd>Ctrl</kbd> + <kbd>1</kbd> … <kbd>5</kbd> | Switch between **Workspace**, **Terminal**, **Files**, **GPIO & Health**, and **System** |
-| <kbd>Esc</kbd> | Close active modal or drawer |
-
----
-
-## 🧪 Verification & Testing
-
-Run the full automated verification suite (`tests/verify-all.js`):
-```powershell
-npm test
-```
-
----
-
-## 📜 License
-
-Released under the **[MIT License](LICENSE)** — Copyright © 2026 Abutalha.
+MIT. The licences of bundled software are installed next to the app in `THIRD-PARTY-LICENSES.md`.

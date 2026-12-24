@@ -1,0 +1,24 @@
+#!/bin/bash
+# Keeps a few services in a file and prints them in the format of systemctl.
+state=/tmp/pipulse-services
+if [ ! -f $state ]; then
+  cat > $state <<'S'
+bluetooth.service loaded active running Bluetooth service
+cron.service loaded active running Regular background program processing daemon
+nginx.service loaded inactive dead A high performance web server and a reverse proxy server
+smbd.service loaded failed failed Samba SMB Daemon
+ssh.service loaded active running OpenBSD Secure Shell server
+systemd-hostnamed.service masked inactive dead systemd-hostnamed.service
+S
+  chmod 666 $state
+fi
+case $1 in
+  list-units) sed 's/^/  /' $state ;;
+  list-unit-files) printf '%s\n' 'avahi-daemon.service disabled enabled' 'cron.service enabled enabled' 'getty@.service enabled enabled' 'sshd.service alias -' ;;
+  start|stop|restart)
+    [ "$(id -u)" = 0 ] || { echo "Failed to $1 ${*: -1}: Access denied" >&2; exit 4; }
+    unit=${*: -1}
+    if [ "$1" = stop ]; then new='inactive dead'; else new='active running'; fi
+    changed=$(sed -E "s/^($unit loaded) [a-z]+ [a-z]+/\1 $new/" $state); echo "$changed" > $state ;;
+  *) echo "Unknown command verb $1." >&2; exit 1 ;;
+esac
