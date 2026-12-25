@@ -109,7 +109,7 @@ it('saves a schedule and opens every system screen', async () => {
   await page.getByText('The schedule was saved.').waitFor();
   expect(execFileSync('crontab', ['-l', '-u', 'pitest'], { encoding: 'utf8' })).toBe('0 * * * * /path/to/command\n');
   await page.getByRole('tab', { name: 'Services' }).click();
-  await page.getByRole('cell', { name: 'cron', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Restart cron.service', exact: true }).waitFor();
   await page.getByRole('tab', { name: 'Tunnels & network' }).click();
   await page.getByRole('cell', { name: '2222' }).first().waitFor();
   await page.getByRole('tab', { name: 'Tailscale & scan' }).click();
