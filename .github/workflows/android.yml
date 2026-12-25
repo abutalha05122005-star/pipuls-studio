@@ -28,5 +28,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y openssh-server iproute2 iputils-ping
           sudo PIPULSE_TEST_CONTAINER=1 sh test-server/server.sh
-          sudo chmod -R a+rX /tmp/pipulse-sshd
+          # The tests read these as an ordinary user. sshd refuses a host key that others can read, so leave that one alone.
+          sudo chmod a+r /tmp/pipulse-sshd/client_key /tmp/pipulse-sshd/other_key
       - run: ./gradlew testDebugUnitTest lintRelease assembleRelease
+      - name: Show why tests failed
+        if: failure()
+        run: grep -rhoP '(?<=<failure message=")[^"]{1,300}' app/build/test-results | sort | uniq -c | sed 's/^ */::error::/' || true

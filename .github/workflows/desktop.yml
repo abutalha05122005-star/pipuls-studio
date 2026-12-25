@@ -27,9 +27,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y openssh-server cron iproute2 iputils-ping nmap iw xvfb
           sudo PIPULSE_TEST_CONTAINER=1 sh tests/ssh/server.sh
-      # The tests change the throwaway users' files, so they need root.
-      - run: sudo env "PATH=$PATH" npm run test:ssh
-      - run: sudo env "PATH=$PATH" xvfb-run -a npm run test:app
+      # The tests change the throwaway users' files, so they need root. GITHUB_ACTIONS makes vitest show failures on the run's page.
+      - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true npm run test:ssh
+      - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true xvfb-run -a npm run test:app
 
   windows:
     runs-on: windows-2025

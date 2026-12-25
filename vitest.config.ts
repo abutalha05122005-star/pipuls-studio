@@ -8,7 +8,7 @@ export default defineConfig({
     projects: [
       { resolve: { alias }, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
       { resolve: { alias }, test: { name: 'ssh', include: ['tests/ssh/**/*.test.ts'], testTimeout: 20_000, hookTimeout: 20_000 } },
-      { resolve: { alias }, test: { name: 'app', include: ['tests/app/**/*.test.ts'], testTimeout: 60_000, hookTimeout: 40_000 } },
+      { resolve: { alias }, test: { name: 'app', include: ['tests/app/**/*.test.ts'], globalSetup: 'tests/app/setup.ts', testTimeout: 60_000, hookTimeout: 40_000 } },
       { resolve: { alias }, test: { name: 'device', include: ['tests/device/**/*.test.ts'], testTimeout: 30_000, hookTimeout: 30_000 } }
     ]
   }

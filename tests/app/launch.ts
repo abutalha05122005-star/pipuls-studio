@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { _electron, type Page } from 'playwright-core';
 import { tempDir } from '../helpers';
@@ -12,9 +12,8 @@ const ROOT = path.resolve(import.meta.dirname, '../..');
 const DIR = process.env.PIPULSE_SSHD_DIR ?? '/tmp/pipulse-sshd';
 export const KEY = path.join(DIR, 'app_key');
 
-/** A key without a passphrase for both test users. The app can't save passwords on a Linux test machine. */
+/** Lets both test users sign in with the key that tests/ssh/server.sh made for these tests. */
 export function prepareKey(): void {
-  if (!existsSync(KEY)) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', KEY]);
   const key = readFileSync(`${KEY}.pub`, 'utf8');
   for (const user of ['pitest', 'pifree']) {
     const file = `/home/${user}/.ssh/authorized_keys2`;

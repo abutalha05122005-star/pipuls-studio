@@ -22,6 +22,8 @@ chmod 440 /etc/sudoers.d/pipulse-test
 
 [ -f "$dir/host_key" ] || ssh-keygen -q -t ed25519 -N '' -f "$dir/host_key"
 [ -f "$dir/client_key" ] || ssh-keygen -q -t ed25519 -N 'key phrase' -f "$dir/client_key"
+# For tests/app. It has no passphrase, because the app can't save one on a Linux test machine.
+[ -f "$dir/app_key" ] || ssh-keygen -q -t ed25519 -N '' -f "$dir/app_key"
 install -d -m 700 -o pifree -g pifree /home/pifree/.ssh
 install -m 600 -o pifree -g pifree "$dir/client_key.pub" /home/pifree/.ssh/authorized_keys
 

@@ -5,7 +5,10 @@ import { afterEach, beforeAll, expect, it } from 'vitest';
 import { until } from '../helpers';
 import { addDevice, launch, prepareKey, screen, type } from './launch';
 
-beforeAll(prepareKey);
+beforeAll(() => {
+  prepareKey();
+  writeFileSync('/home/pifree/config.ini', '[main]\nled=17\n');
+});
 let running: Awaited<ReturnType<typeof launch>>;
 afterEach(async () => {
   expect(running.problems).toEqual([]);
