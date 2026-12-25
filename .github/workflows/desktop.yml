@@ -29,16 +29,6 @@ jobs:
           sudo PIPULSE_TEST_CONTAINER=1 sh tests/ssh/server.sh
       # The tests change the throwaway users' files, so they need root. GITHUB_ACTIONS makes vitest show failures on the run's page.
       - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true npm run test:ssh
-      - name: Show the permissions of the test users' files
-        if: failure()
-        run: |
-          sudo sh -c '
-            f=$(ls -d /home/pitest/t.*/shared | head -n 1)
-            id pitest; umask; uname -r; findmnt -no FSTYPE,OPTIONS -T "$f"; sysctl fs.protected_regular
-            namei -l "$f"; getfacl -p /home /home/pitest "$(dirname "$f")" "$f"; lsattr "$f"
-            sudo -u pitest sh -c "echo x > $f" && echo "direct write works"
-            grep -E "Uid|Gid|Groups|Seccomp:|NoNewPrivs|CapBnd" /proc/$(cat /tmp/pipulse-sshd/sshd.pid)/status; cat /proc/$(cat /tmp/pipulse-sshd/sshd.pid)/attr/current
-          ' 2>&1 | sed ':a;N;$!ba;s/\n/%0A/g;s/^/::error title=Permissions::/'
       - run: sudo env "PATH=$PATH" GITHUB_ACTIONS=true xvfb-run -a npm run test:app
 
   windows:

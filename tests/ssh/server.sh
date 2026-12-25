@@ -12,6 +12,8 @@ mkdir -p "$dir" /run/sshd
 for user in pitest pifree; do
   id "$user" >/dev/null 2>&1 || useradd -m -s /bin/bash "$user"
 done
+# GitHub's machines have default access lists on /home, which would hide what the tests set with chmod.
+if command -v setfacl >/dev/null; then setfacl -R -b /home/pitest /home/pifree; fi
 echo 'pitest:correct horse' | chpasswd
 echo 'pifree:free pass' | chpasswd
 echo 'pitest ALL=(ALL) ALL' > /etc/sudoers.d/pipulse-test
