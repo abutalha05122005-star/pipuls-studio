@@ -32,7 +32,7 @@ export class SessionManager extends EventEmitter<{
   banner: [text: string];
 }> {
   private readonly entries = new Map<string, Entry>();
-  private readonly pending = new Set<string>();
+  private readonly pending = new Map<string, { cancelled: boolean }>();
 
   constructor(
     private readonly profiles: ProfileStore,
@@ -61,15 +61,16 @@ export class SessionManager extends EventEmitter<{
     const current = this.entries.get(profileId);
     if (current?.connection.isOpen) return { status: 'connected', session: structuredClone(current.session) };
     if (this.pending.has(profileId)) throw new AppError('error', 'Already connecting to this device.');
-    this.pending.add(profileId);
+    const attempt = { cancelled: false };
+    this.pending.set(profileId, attempt);
     try {
-      return await this.open(profileId, acceptFingerprint);
+      return await this.open(profileId, attempt, acceptFingerprint);
     } finally {
       this.pending.delete(profileId);
     }
   }
 
-  private async open(profileId: string, acceptFingerprint?: string): Promise<ConnectResult> {
+  private async open(profileId: string, attempt: { cancelled: boolean }, acceptFingerprint?: string): Promise<ConnectResult> {
     const profile = await this.profiles.withSecrets(profileId);
     let privateKey: Buffer | null = null;
     if (profile.authType === 'key' && profile.privateKeyPath) {
@@ -136,6 +137,7 @@ export class SessionManager extends EventEmitter<{
         this.emit('changed', this.list());
       });
       if (!connection.isOpen) throw new AppError('not-connected', 'The device closed the connection.');
+      if (attempt.cancelled) throw new AppError('not-connected', `Stopped connecting to ${profile.name}.`);
       this.entries.set(profileId, { session, connection });
       await this.profiles.markConnected(profileId).catch(() => {});
       this.emit('opened', profileId);
@@ -149,6 +151,8 @@ export class SessionManager extends EventEmitter<{
 
   /** Closes the connection and forgets the session. */
   disconnect(id: string): void {
+    const attempt = this.pending.get(id);
+    if (attempt) attempt.cancelled = true;
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.connection.close();

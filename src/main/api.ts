@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { contract, type Channel, type EventName, type Events, type Input, type Output, type Reply } from '@shared/contract';
 import { AppError } from '@shared/errors';
+import { asRoot } from '@shared/shell';
 import type { AppInfo } from '@shared/types';
 import { scan } from './discovery/scan';
 import * as local from './files/local';
@@ -26,6 +27,7 @@ export interface Host {
   dataDir: string;
   tempDir: string;
   vault: Vault;
+  setUnsaved(names: string[]): void;
   openExternal(url: string): Promise<void>;
   pickFiles(): Promise<string[]>;
   pickKey(): Promise<string | null>;
@@ -82,6 +84,7 @@ export function createApi(host: Host) {
       const index = notices.findIndex((n) => n.id === id);
       if (index >= 0) notices.splice(index, 1);
     },
+    'app:unsaved': ({ names }) => host.setUnsaved(names),
     'app:openExternal': ({ url }) => host.openExternal(url),
     'app:clipboardWrite': ({ text }) => host.copy(text),
     'app:clipboardRead': () => host.paste(),
@@ -136,13 +139,10 @@ export function createApi(host: Host) {
     'sessions:sudoPassword': (i) => ssh(i).setSudoPassword(i.password),
 
     'exec:run': async (i) => {
-      // There is no terminal here for sudo to ask in, so run a leading sudo through the same path as the switch.
-      const typed = /^\s*sudo\s+(?=[^-\s])/.exec(i.command);
-      const command = typed ? i.command.slice(typed[0].length) : i.command;
-      const options = { timeoutMs: 300_000, maxBytes: 2 * 1024 * 1024 };
-      const result = await (i.sudo || typed ? ssh(i).sudo(command, options) : ssh(i).exec(command, options));
+      const command = i.sudo ? asRoot(i.command) : i.command;
+      const result = await ssh(i).execTyped(command, { timeoutMs: 300_000, maxBytes: 2 * 1024 * 1024 });
       await history
-        .add({ host: sessions.get(i.sessionId).name, command: i.sudo && !typed ? `sudo ${i.command}` : i.command, exitCode: result.exitCode, durationMs: result.durationMs, preview: (result.stdout || result.stderr).trim() })
+        .add({ host: sessions.get(i.sessionId).name, command, exitCode: result.exitCode, durationMs: result.durationMs, preview: (result.stdout || result.stderr).trim() })
         .catch(() => {});
       return result;
     },

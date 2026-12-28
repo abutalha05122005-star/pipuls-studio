@@ -32,6 +32,8 @@ export interface PaneState {
 export function FilePane({ source, start, actions, onState }: { source: Source; start: string | undefined; actions: (state: PaneState) => ReactNode; onState: (state: PaneState) => void }) {
   const [listing, setListing] = useState<DirListing | null>(null);
   const [error, setError] = useState('');
+  /** Why the last action failed. Reading the folder again does not clear it. */
+  const [failure, setFailure] = useState('');
   const [loading, setLoading] = useState(true);
   const [typed, setTyped] = useState('');
   const [filter, setFilter] = useState('');
@@ -53,6 +55,7 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
       setTyped(next.path);
       setError('');
       if (!keep) {
+        setFailure('');
         setFilter('');
         setPicked(new Set());
         anchor.current = null;
@@ -75,16 +78,17 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
   const run = async (work: () => Promise<unknown>) => {
     try {
       await work();
-      setError('');
+      setFailure('');
     } catch (err) {
-      setError(messageOf(err));
+      setFailure(messageOf(err));
     }
     reload();
   };
 
   const select = (item: FileItem, e: { ctrlKey: boolean; shiftKey: boolean }) => {
-    if (e.shiftKey && anchor.current) {
-      const a = items.findIndex((i) => i.path === anchor.current);
+    const a = items.findIndex((i) => i.path === anchor.current);
+    // The first item can be gone, or hidden by the filter.
+    if (e.shiftKey && a >= 0) {
       const b = items.indexOf(item);
       return setPicked(new Set(items.slice(Math.min(a, b), Math.max(a, b) + 1).map((i) => i.path)));
     }
@@ -124,13 +128,13 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
       >
         <IconButton icon={ArrowUp} label="Up one folder" disabled={!listing?.parent} onClick={() => listing?.parent && void load(listing.parent)} />
         <TextInput aria-label={`${source.title} folder`} className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} />
-        <IconButton icon={RefreshCw} label="Refresh" onClick={reload} />
+        <IconButton icon={RefreshCw} label="Refresh" onClick={() => (setFailure(''), reload())} />
       </form>
-      {error && (
-        <p className="form-error pad" role="alert">
-          {error}
+      {[error, failure].filter(Boolean).map((text) => (
+        <p key={text} className="form-error pad" role="alert">
+          {text}
         </p>
-      )}
+      ))}
       <div
         className="files"
         tabIndex={0}
@@ -150,7 +154,7 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
           } else if (e.key === 'Enter' && selected[0]) open(selected[0]);
           else if (e.key === 'Backspace' && listing?.parent) void load(listing.parent);
           else if (e.key === 'F2' && selected.length === 1) rename(selected[0] as FileItem);
-          else if (e.key === 'F5') reload();
+          else if (e.key === 'F5') (setFailure(''), reload());
           else if (e.key === 'Delete') remove();
           else if (e.key === 'a' && e.ctrlKey) setPicked(new Set(items.map((i) => i.path)));
           else return;

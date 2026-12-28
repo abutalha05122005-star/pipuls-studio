@@ -30,6 +30,15 @@ describe('terminal', () => {
     offExit();
   });
 
+  it('leaves no shell behind when its tab closes while it is still starting', async () => {
+    const shells = async () => Number((await t.call('exec:run', { sessionId: s, command: 'ps -u pitest -o args= | grep -c -- "^-bash"', sudo: false })).stdout);
+    const before = await shells();
+    const opening = t.call('term:open', { sessionId: s, termId: 'quick', cols: 80, rows: 24 });
+    await t.call('term:close', { termId: 'quick' });
+    await opening;
+    await until(async () => (await shells()) === before);
+  });
+
   it('slows the device down when the screen cannot keep up, then continues', async () => {
     let received = 0;
     const off = t.on('term:data', (d) => void (d.termId === 'b' && (received += d.data.length)));

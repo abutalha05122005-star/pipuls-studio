@@ -14,7 +14,8 @@ const remotePath = z
   .max(4096)
   .refine((p) => !p.includes('\0'), 'Path contains a null byte')
   .refine((p) => p.startsWith('/') || p === '~' || p.startsWith('~/'), 'Remote path must be absolute');
-const port = z.number().int().min(1).max(65535);
+const PORT = 'A port is a number from 1 to 65535.';
+const port = z.number(PORT).int(PORT).min(1, PORT).max(65535, PORT);
 const host = z
   .string()
   .trim()
@@ -56,6 +57,8 @@ function call<Output>() {
 export const contract = {
   'app:info': call<T.AppInfo>()(nothing),
   'app:dismissNotice': call<void>()(z.object({ id })),
+  /** What the user typed and has not saved, so that quitting can ask first. */
+  'app:unsaved': call<void>()(z.object({ names: z.array(z.string().max(300)).max(50) })),
   'app:openExternal': call<void>()(z.object({ url: z.url({ protocol: /^https?$/ }) })),
   'app:clipboardWrite': call<void>()(z.object({ text: z.string().max(5_000_000) })),
   'app:clipboardRead': call<string>()(nothing),
@@ -114,7 +117,7 @@ export const contract = {
         .array(
           z.object({
             bcm: z.number().int().min(2).max(27),
-            mode: z.enum(['in', 'out']).optional(),
+            mode: z.enum(['in', 'out', 'off']).optional(),
             level: z.union([z.literal(0), z.literal(1)]).optional(),
             pull: z.enum(['none', 'up', 'down']).optional()
           })
@@ -146,7 +149,7 @@ export const contract = {
   'network:get': call<T.NetworkInfo>()(session),
   'tunnels:list': call<T.Tunnel[]>()(session),
   'tunnels:create': call<T.Tunnel>()(
-    session.extend({ label: z.string().trim().max(60), localPort: z.number().int().min(0).max(65535), remoteHost: host, remotePort: port })
+    session.extend({ label: z.string().trim().max(60), localPort: z.number(PORT).int(PORT).min(0, PORT).max(65535, PORT), remoteHost: host, remotePort: port })
   ),
   'tunnels:remove': call<void>()(session.extend({ id })),
   'tailscale:status': call<T.TailscaleStatus>()(session),

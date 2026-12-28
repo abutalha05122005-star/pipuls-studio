@@ -114,7 +114,10 @@ export async function boot(): Promise<void> {
     set((s) => {
       const active = sessions.find((x) => x.id === s.activeId) ? s.activeId : (sessions[0]?.id ?? null);
       const lostLast = active === null && s.view !== 'security';
-      return { sessions, activeId: active, view: lostLast ? 'devices' : s.view };
+      // Readings belong to one connection. After a reconnect, old ones and old errors would only mislead.
+      const same = (id: string) => sessions.find((x) => x.id === id)?.connectedAt === s.sessions.find((x) => x.id === id)?.connectedAt;
+      const vitals = Object.fromEntries(Object.entries(s.vitals).filter(([id]) => sessions.some((x) => x.id === id) && same(id)));
+      return { sessions, activeId: active, view: lostLast ? 'devices' : s.view, vitals };
     })
   );
   on('transfers:changed', (transfers) => {

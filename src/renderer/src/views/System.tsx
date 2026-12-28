@@ -7,6 +7,7 @@ import { powerAction } from '../lib/actions';
 import { confirm, withSudo } from '../lib/dialogs';
 import { megabytes, millis, plural } from '../lib/format';
 import { ask, attempt, toast } from '../lib/store';
+import { markUnsaved } from '../lib/unsaved';
 import { useRemote } from '../lib/useRemote';
 
 const TABS = [
@@ -214,6 +215,8 @@ function Network({ session }: { session: Session }) {
   const tunnels = useRemote(() => api('tunnels:list', { sessionId: session.id }), [session.id]);
   const [form, setForm] = useState({ label: '', localPort: '8080', remoteHost: '127.0.0.1', remotePort: '80' });
   const open = async () => {
+    // An empty field would count as 0, which stands for any free port.
+    if (!form.localPort.trim()) return toast('error', 'Enter a port on this computer.');
     const made = await attempt(() => api('tunnels:create', { sessionId: session.id, label: form.label, localPort: Number(form.localPort), remoteHost: form.remoteHost, remotePort: Number(form.remotePort) }));
     if (made) toast('ok', `Port ${made.localPort} on this computer now leads to ${made.remoteHost}:${made.remotePort}.`);
     void tunnels.reload();
@@ -463,16 +466,28 @@ const CRON_PRESETS = [
   ['When the device starts', '@reboot']
 ] as const;
 
+/** Changes that are not saved yet, by device. They stay while you look at another screen. */
+const drafts = new Map<string, { text: string; base: string }>();
+
 function Schedule({ session }: { session: Session }) {
-  const { data, setData, error, loading, reload } = useRemote(() => api('cron:get', { sessionId: session.id }), [session.id]);
-  const [text, setText] = useState('');
+  const { data: loaded, setData, error, loading, reload } = useRemote(() => api('cron:get', { sessionId: session.id }), [session.id]);
+  const [draft, setDraft] = useState(drafts.get(session.id));
   const [busy, setBusy] = useState(false);
-  useEffect(() => void (data !== null && setText(data)), [data]);
+  // A draft keeps the schedule it started from, so saving still notices a change made somewhere else.
+  const data = draft?.base ?? loaded;
+  const text = draft?.text ?? data ?? '';
+  const change = (next: string, base = data) => {
+    const kept = base !== null && next !== base ? { text: next, base } : undefined;
+    if (kept) drafts.set(session.id, kept);
+    else drafts.delete(session.id);
+    markUnsaved(`schedule-${session.id}`, kept ? `Schedule of ${session.name}` : null);
+    setDraft(kept);
+  };
   if (data === null) return error ? <Failed error={error} retry={reload} /> : <Loading />;
   const dirty = text !== data;
   const refresh = async () => {
     if (dirty && !(await confirm({ title: 'Discard your changes?', body: 'Reloading replaces what you typed with the schedule on the device.', action: 'Discard', danger: true }))) return;
-    setText(data);
+    change(data);
     await reload();
   };
   return (
@@ -484,16 +499,16 @@ function Schedule({ session }: { session: Session }) {
       <div className="row wrap">
         <span className="muted">Add a line</span>
         {CRON_PRESETS.map(([label, when]) => (
-          <Button key={label} onClick={() => setText((t) => `${t}${t && !t.endsWith('\n') ? '\n' : ''}${when} /path/to/command\n`)}>
+          <Button key={label} onClick={() => change(`${text}${text && !text.endsWith('\n') ? '\n' : ''}${when} /path/to/command\n`)}>
             {label}
           </Button>
         ))}
       </div>
-      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" value={text} onChange={(e) => change(e.target.value)} />
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="grow" />
-        <Button disabled={!dirty} onClick={() => setText(data)}>
+        <Button disabled={!dirty} onClick={() => change(data)}>
           Undo changes
         </Button>
         <Button
@@ -503,7 +518,10 @@ function Schedule({ session }: { session: Session }) {
           onClick={async () => {
             setBusy(true);
             const saved = await attempt(() => api('cron:set', { sessionId: session.id, text, expected: data }), 'The schedule was saved.');
-            if (saved !== undefined) setData(saved);
+            if (saved !== undefined) {
+              setData(saved);
+              change(saved, saved);
+            }
             setBusy(false);
           }}
         >

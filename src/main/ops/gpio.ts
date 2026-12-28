@@ -4,7 +4,8 @@ import { expectOk, type SshConnection } from '../ssh/connection';
 
 export interface GpioChange {
   bcm: number;
-  mode?: 'in' | 'out' | undefined;
+  /** "off" disconnects the pin from everything, which only pinctrl on a Raspberry Pi 5 can do. */
+  mode?: 'in' | 'out' | 'off' | undefined;
   level?: 0 | 1 | undefined;
   pull?: GpioPull | undefined;
 }
@@ -63,7 +64,7 @@ export async function getGpio(ssh: SshConnection): Promise<GpioState> {
 
 export function gpioArguments(change: GpioChange): string {
   const args: string[] = [];
-  if (change.mode) args.push(change.mode === 'in' ? 'ip' : 'op');
+  if (change.mode) args.push({ in: 'ip', out: 'op', off: 'no' }[change.mode]);
   if (change.pull) args.push({ up: 'pu', down: 'pd', none: 'pn' }[change.pull]);
   if (change.level !== undefined) args.push(change.level ? 'dh' : 'dl');
   return args.join(' ');
@@ -81,6 +82,7 @@ export async function setGpio(ssh: SshConnection, changes: GpioChange[]): Promis
     if (change.level !== undefined && (change.mode ?? pin?.mode) !== 'out') {
       throw new AppError('invalid', `GPIO ${change.bcm} is not an output, so its level can’t be set. Switch it to output first.`);
     }
+    if (change.mode === 'off' && before.tool !== 'pinctrl') throw new AppError('invalid', 'This device can’t switch a pin off. Set it to input instead.');
     commands.push(`${before.tool} set ${change.bcm} ${args}`);
   }
   if (commands.length) {
@@ -90,5 +92,8 @@ export async function setGpio(ssh: SshConnection, changes: GpioChange[]): Promis
       expectOk(await ssh.sudo(script), 'The pin could not be changed');
     }
   }
-  return getGpio(ssh);
+  const after = await getGpio(ssh);
+  const stuck = changes.find((c) => c.mode === 'off' && after.pins.some((p) => p.bcm === c.bcm && p.mode !== 'off'));
+  if (stuck) throw new AppError('error', `GPIO ${stuck.bcm} did not switch off. Older Raspberry Pi models can’t do that. Set it to input instead.`);
+  return after;
 }

@@ -6,8 +6,9 @@ import { gpioArguments, parseGpio } from '../../src/main/ops/gpio';
 import { parseNmap, parsePing, parseSockets, parseTailscale } from '../../src/main/ops/network';
 import { parseProcesses, parseServices } from '../../src/main/ops/system';
 import { parseTelemetry, parseThrottled } from '../../src/main/ops/telemetry';
-import { quote } from '../../src/main/ssh/shell';
+import { quote, usesSudo } from '../../src/main/ssh/shell';
 import { contract } from '@shared/contract';
+import { asRoot } from '@shared/shell';
 import { HEADER } from '@shared/pinout';
 import { decodeText } from '@shared/text';
 
@@ -111,6 +112,7 @@ describe('GPIO', () => {
     ]);
   });
   it('reports a machine without pins', () => expect(parseGpio('none\n')).toEqual({ tool: null, pins: [] }));
+  it('can switch a pin off', () => expect(gpioArguments({ bcm: 4, mode: 'off' })).toBe('no'));
   it('sets the direction before the level', () => expect(gpioArguments({ bcm: 4, level: 1, mode: 'out', pull: 'none' })).toBe('op pn dh'));
   it('has 40 pins with 28 distinct GPIO numbers', () => {
     expect(HEADER.map((p) => p.pin)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
@@ -212,6 +214,23 @@ describe('file names', () => {
     expect(() => decodeText(Buffer.from([0x68, 0, 0x69]))).toThrow(/not a text file/);
     expect(() => decodeText(Buffer.from([0xe9, 0x20]))).toThrow(/not UTF-8/);
   });
+});
+
+describe('sudo in front of a command', () => {
+  it.each([
+    ['id -un', 'sudo id -un'],
+    ['  reboot', 'sudo reboot'],
+    ['sudo -u pi id', 'sudo -u pi id'],
+    ['grep "a|b" f', 'sudo grep "a|b" f'],
+    ["find / -name '*.sh' -exec ls {} \\;", "sudo find / -name '*.sh' -exec ls {} \\;"],
+    ['a || b', "sudo sh -c 'a || b'"],
+    ['echo "$(id)"', `sudo sh -c 'echo "$(id)"'`],
+    ["echo 'x' > /etc/y", `sudo sh -c 'echo '\\''x'\\'' > /etc/y'`],
+    ['a\nb', "sudo sh -c 'a\nb'"]
+  ])('%j', (command, expected) => expect(asRoot(command)).toBe(expected));
+
+  it.each(['sudo x', 'a; sudo x', 'a | sudo tee b', 'if a; then sudo b; fi', '(sudo a)', 'a\nsudo b'])('sees it in %j', (line) => expect(usesSudo(line)).toBe(true));
+  it.each(['grep sudo /etc/group', 'man sudo', 'echo pseudo x', 'ls /etc/sudoers'])('does not see it in %j', (line) => expect(usesSudo(line)).toBe(false));
 });
 
 describe('requests', () => {

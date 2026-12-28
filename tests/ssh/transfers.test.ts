@@ -55,6 +55,23 @@ describe('transfers', () => {
     expect(statSync(`${there}/run.sh`).mode & 0o777).toBe(0o750);
   });
 
+  it('keeps items apart that would get the same name', async () => {
+    mkdirSync(`${there}/other`);
+    writeFileSync(`${there}/File.txt`, 'AAA');
+    writeFileSync(`${there}/file.txt`, 'bb');
+    writeFileSync(`${there}/other/file.txt`, 'c');
+    const paths = ['File.txt', 'file.txt', 'other/file.txt'].map((n) => `${there}/${n}`);
+    await t.call('transfers:start', { sessionId: s, direction: 'download', paths, destination: here, onConflict: 'ask' });
+    await until(async () => (await t.call('transfers:list')).filter((x) => x.status === 'done').length === 3);
+    expect(readdirSync(here).sort().map((n) => [n, readFileSync(`${here}/${n}`, 'utf8')])).toEqual([['File.txt', 'AAA'], ['file (2).txt', 'bb'], ['file (3).txt', 'c']]);
+
+    writeFileSync(`${here}/large`, randomBytes(50_000_000));
+    const start = () => t.call('transfers:start', { sessionId: s, direction: 'upload', paths: [`${here}/large`], destination: there, onConflict: 'ask' });
+    await start();
+    await expect(start()).rejects.toThrow(/large is already being copied/);
+    expect((await settled('large')).status).toBe('done');
+  });
+
   it('says what it could not copy instead of reporting success', async () => {
     mkdirSync(`${there}/d`);
     writeFileSync(`${there}/d/ok`, '1');

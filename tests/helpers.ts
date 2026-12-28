@@ -25,6 +25,7 @@ export function testApi(overrides: Partial<Host> = {}) {
     dataDir: tempDir(),
     tempDir: tempDir(),
     vault: fakeVault,
+    setUnsaved: () => {},
     openExternal: async () => {},
     pickFiles: async () => [],
     pickKey: async () => null,

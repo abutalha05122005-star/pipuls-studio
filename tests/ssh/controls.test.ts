@@ -41,6 +41,19 @@ describe('Pi controls', () => {
     expect(after.pins.filter((p) => p.bcm !== 22 && p.bcm !== 23)).toEqual(before.pins.filter((p) => p.bcm !== 22 && p.bcm !== 23));
   });
 
+  it('switches a pin off, and says when the device can not do that', async () => {
+    root('rm -f /tmp/pipulse-pins');
+    const set = () => t.call('gpio:set', { sessionId: s, changes: [{ bcm: 17, mode: 'off' as const }] });
+    expect((await set()).pins.find((p) => p.bcm === 17)).toMatchObject({ mode: 'off', level: null });
+    // Older models fall back to input.
+    root("cp /usr/local/bin/pinctrl /tmp/pinctrl.keep; sed -i 's/ip|op|no) mode=$a/no) mode=ip ;; ip|op) mode=$a/' /usr/local/bin/pinctrl");
+    try {
+      await expect(set()).rejects.toThrow(/did not switch off/);
+    } finally {
+      root('install -m 755 /tmp/pinctrl.keep /usr/local/bin/pinctrl; rm -f /tmp/pipulse-pins /tmp/pinctrl.keep');
+    }
+  });
+
   it('lists and stops processes, using root only when needed', async () => {
     // Without the redirect, the test would wait for these to end.
     root('(sleep 987 & sleep 986 &) >/dev/null 2>&1');

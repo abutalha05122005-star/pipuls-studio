@@ -8,6 +8,7 @@ import { connectDevice } from '../lib/actions';
 import { confirm, tell } from '../lib/dialogs';
 import { ago, plural } from '../lib/format';
 import { ask, attempt, refreshProfiles, toast, useStore } from '../lib/store';
+import { closeTabsOf } from '../lib/terminals';
 
 export const OS_NAMES: Record<OsType, string> = { 'raspberry-pi': 'Raspberry Pi', 'kali-linux': 'Kali Linux', linux: 'Linux' };
 const COLORS = ['#ff2a6d', '#0891b2', '#10b981', '#f59e0b', '#8b5cf6', '#64748b'];
@@ -349,6 +350,7 @@ export function Devices() {
                     label={`Delete ${p.name}`}
                     onClick={async () => {
                       if (!(await confirm({ title: `Delete ${p.name}?`, body: 'This removes the saved address and password from this computer. Nothing changes on the device.', action: 'Delete', danger: true }))) return;
+                      closeTabsOf(p.id);
                       await attempt(() => api('profiles:delete', { id: p.id }));
                       await refreshProfiles();
                     }}

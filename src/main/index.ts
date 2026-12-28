@@ -18,6 +18,7 @@ app.setAppUserModelId('com.pipulse.studio');
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let unsaved: string[] = [];
 
 function show(): void {
   if (!window) return createWindow();
@@ -44,6 +45,7 @@ const api = createApi({
     encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
     decrypt: (sealed) => safeStorage.decryptString(Buffer.from(sealed, 'base64'))
   },
+  setUnsaved: (names) => (unsaved = names),
   openExternal: (url) => shell.openExternal(url),
   pickFiles: async () => (await openDialog({ title: 'Choose files to upload', properties: ['openFile', 'multiSelections'] })) ?? [],
   pickKey: async () => (await openDialog({ title: 'Choose a private key', defaultPath: path.join(app.getPath('home'), '.ssh'), properties: ['openFile', 'showHiddenFiles'] }))?.[0] ?? null,
@@ -149,8 +151,28 @@ function updateTray(): void {
 }
 
 function quit(): void {
+  if (!mayDiscard()) return;
   quitting = true;
   app.quit();
+}
+
+/** Asks before text that was typed and not saved is lost. */
+function mayDiscard(): boolean {
+  if (!window || unsaved.length === 0) return true;
+  show();
+  const choice = dialog.showMessageBoxSync(window, {
+    type: 'warning',
+    title: 'PiPulse Studio',
+    message: 'You have changes that are not saved.',
+    detail: `${unsaved.join('\n')}\n\nThey are lost when PiPulse quits.`,
+    buttons: ['Keep editing', 'Quit without saving'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  });
+  if (choice !== 1) return false;
+  unsaved = [];
+  return true;
 }
 
 function createWindow(): void {
@@ -184,6 +206,7 @@ function createWindow(): void {
   opened.once('ready-to-show', reveal);
   let lastCrash = 0;
   opened.webContents.on('render-process-gone', (_event, details) => {
+    unsaved = [];
     // Load the page again after a crash, but not over and over.
     if (details.reason === 'clean-exit' || quitting || Date.now() - lastCrash < 10_000) return;
     lastCrash = Date.now();
@@ -195,7 +218,7 @@ function createWindow(): void {
   });
   window.on('close', (event) => {
     if (quitting || !window) return;
-    if (!api.isBusy()) return;
+    if (!api.isBusy()) return void (mayDiscard() || event.preventDefault());
     event.preventDefault();
     const choice = dialog.showMessageBoxSync(window, {
       type: 'question',

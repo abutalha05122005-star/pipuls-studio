@@ -142,6 +142,7 @@ function editRemote(session: Session, item: FileItem): Promise<unknown> {
       title: item.name,
       file,
       sudo: system,
+      sessionId: session.id,
       reload: read,
       save: (content, expectedMs, sudo) => withSudo(session.id, () => api('remote:write', { sessionId: session.id, path: item.path, content, sudo, expectedMs }))
     });
@@ -175,7 +176,7 @@ export function Files({ session, stacked }: { session: Session; stacked?: boolea
   const profile = useStore((s) => s.profiles.find((p) => p.id === session.id));
   const local = useRef<PaneState | null>(null);
   const remote = useRef<PaneState | null>(null);
-  const finished = useStore((s) => s.transfers.filter((t) => t.sessionId === session.id && t.status === 'done').length);
+  const finished = useStore((s) => s.transfers.filter((t) => t.sessionId === session.id && t.finishedAt !== null && t.status !== 'cancelled').length);
   useEffect(() => void api('local:places').then(setPlaces, () => {}), []);
   useEffect(() => {
     if (!finished) return;

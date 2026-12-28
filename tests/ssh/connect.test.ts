@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tempDir, testApi, until } from '../helpers';
-import { DIR, base, connect, free, root, signIn, sudoer } from './setup';
+import { DIR, base, connect, free, refused, root, signIn, sudoer } from './setup';
 
 let t: ReturnType<typeof testApi>;
 let s: string; // signed in with a password that sudo also needs
@@ -79,6 +79,16 @@ describe('connecting', () => {
   });
 });
 
+describe('deleting a device', () => {
+  it('also stops a connection that is still being made', async () => {
+    const { id } = await t.call('profiles:save', { ...base, name: 'Short-lived', username: sudoer, password: 'correct horse' });
+    const connecting = connect(id, t).then(() => 'connected', (e: Error) => e.message);
+    await t.call('profiles:delete', { id });
+    expect(await connecting).not.toBe('connected');
+    expect((await t.call('sessions:list')).some((x) => x.id === id)).toBe(false);
+  });
+});
+
 describe('commands', () => {
   it('returns output, errors and the exit code', async () => {
     const r = await t.call('exec:run', { sessionId: s, command: 'echo "ünï $((1+1))"; echo oops >&2; exit 3', sudo: false });
@@ -106,6 +116,49 @@ describe('commands', () => {
     expect((await run()).stdout).toBe('0\n');
     await t.call('sessions:disconnect', { sessionId: id });
     root('rm -rf /home/pitest/.ssh');
+  });
+
+  it('treats a typed sudo like a terminal does', async () => {
+    root('rm -f /tmp/pipulse-typed; echo first-line > /home/pitest/in.txt; chown pitest /home/pitest/in.txt');
+    const run = (command: string, sessionId = s) => t.call('exec:run', { sessionId, command, sudo: false });
+    for (const [id, user] of [[s, 'pitest'], [k, 'pifree']] as const) {
+      expect((await run('sudo echo ~ $HOME', id)).stdout).toBe(`/home/${user} /home/${user}\n`);
+      expect((await run('sudo id -un && id -un; echo x; sudo id -un', id)).stdout).toBe(`root\n${user}\nx\nroot\n`);
+    }
+    // The file must reach tee, and the password must not.
+    expect((await run('sudo tee /tmp/pipulse-typed < ~/in.txt; echo hi | sudo tee -a /tmp/pipulse-typed; cat')).stdout).toBe('first-line\nhi\n');
+    expect(readFileSync('/tmp/pipulse-typed', 'utf8')).toBe('first-line\nhi\n');
+    expect((await run('sudo -u pifree id -un; cat')).stdout).toBe('pifree\n');
+    expect((await run('sudo sh -c "exit 7"')).exitCode).toBe(7);
+    // sudo does not look in /usr/local/bin for this user.
+    expect((await run('sudo pinctrl get 17')).stdout).toMatch(/GPIO17/);
+    root('rm -f /tmp/pipulse-typed /home/pitest/in.txt');
+  });
+
+  it('runs all of a longer command as root when the switch is on', async () => {
+    expect((await t.call('exec:run', { sessionId: s, command: 'false || id -un; id -un', sudo: true })).stdout).toBe('root\nroot\n');
+    expect((await t.call('history:list'))[0]?.command).toBe("sudo sh -c 'false || id -un; id -un'");
+  });
+
+  it('tries a login password that sudo does not accept only once', async () => {
+    root(`printf 'Defaults:${refused} rootpw, logfile=/tmp/pipulse-sudo.log\\n${refused} ALL=(ALL) ALL\\n' > /etc/sudoers.d/pipulse-zz && chmod 440 /etc/sudoers.d/pipulse-zz; rm -f /tmp/pipulse-sudo.log`);
+    try {
+      const { id } = await t.call('profiles:save', { ...base, name: 'Other sudo password', username: refused, password: 'correct horse' });
+      await connect(id, t);
+      for (let i = 0; i < 2; i++) await t.call('network:get', { sessionId: id });
+      expect(readFileSync('/tmp/pipulse-sudo.log', 'utf8').match(/incorrect password/g)).toHaveLength(1);
+      await t.call('sessions:disconnect', { sessionId: id });
+    } finally {
+      root('rm -f /etc/sudoers.d/pipulse-zz /tmp/pipulse-sudo.log');
+    }
+  });
+
+  it('says so when a user may not use sudo at all', async () => {
+    const { id } = await t.call('profiles:save', { ...base, name: 'No sudo', username: refused, password: 'correct horse' });
+    await connect(id, t);
+    await expect(t.call('exec:run', { sessionId: id, command: 'id', sudo: true })).rejects.toThrow(/not allowed to use sudo/);
+    expect((await t.call('network:get', { sessionId: id })).interfaces.length).toBeGreaterThan(0);
+    await t.call('sessions:disconnect', { sessionId: id });
   });
 
   it('stops collecting endless output', async () => {

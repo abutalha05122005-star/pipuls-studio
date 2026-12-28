@@ -6,7 +6,7 @@ import type { DiscoveredDevice, OsType } from '@shared/types';
 import { mapLimit } from '../files/remote';
 
 /** Network card prefixes registered to Raspberry Pi. */
-const PI_PREFIXES = ['28:cd:c1', '2c:cf:67', '88:a2:9e', '8c:1f:64', 'b8:27:eb', 'd8:3a:dd', 'dc:a6:32', 'e4:5f:01'];
+const PI_PREFIXES = ['28:cd:c1', '2c:cf:67', '88:a2:9e', '98:fe:54', 'b8:27:eb', 'd8:3a:dd', 'dc:a6:32', 'e4:5f:01'];
 
 function run(file: string, args: string[], timeout = 5000): Promise<string> {
   return new Promise((resolve) => execFile(file, args, { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (_err, stdout) => resolve(stdout ?? '')));

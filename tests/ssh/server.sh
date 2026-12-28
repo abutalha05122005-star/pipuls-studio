@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts a real OpenSSH server for the tests, on port 2222, for this machine only.
-# It makes two throwaway users: one whose sudo asks for a password, and one whose sudo does not.
+# It makes three throwaway users: sudo asks the first for a password, asks the second for nothing, and refuses the third.
 # Run as root inside a disposable container. Never run it on a machine you care about.
 set -e
 [ "$(id -u)" = 0 ] || { echo "run as root in a disposable container" >&2; exit 1; }
@@ -9,13 +9,14 @@ dir=${1:-/tmp/pipulse-sshd}
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$dir" /run/sshd
 
-for user in pitest pifree; do
+for user in pitest pifree pinosudo; do
   id "$user" >/dev/null 2>&1 || useradd -m -s /bin/bash "$user"
 done
 # GitHub's machines have default access lists on /home, which would hide what the tests set with chmod.
 if command -v setfacl >/dev/null; then setfacl -R -b /home/pitest /home/pifree; fi
 echo 'pitest:correct horse' | chpasswd
 echo 'pifree:free pass' | chpasswd
+echo 'pinosudo:correct horse' | chpasswd
 echo 'pitest ALL=(ALL) ALL' > /etc/sudoers.d/pipulse-test
 echo 'pifree ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers.d/pipulse-test
 # On some systems, such as Kali, sudo does not look in /usr/local/bin.
@@ -40,7 +41,7 @@ PidFile $dir/sshd.pid
 PasswordAuthentication yes
 KbdInteractiveAuthentication no
 UsePAM no
-AllowUsers pitest pifree
+AllowUsers pitest pifree pinosudo
 Subsystem sftp internal-sftp
 # The second file holds the key for tests/app, so the two suites do not overwrite each other.
 AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys2

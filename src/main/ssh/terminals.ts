@@ -20,6 +20,7 @@ const LOW_WATER = 100_000;
 /** Terminal tabs. Output is grouped into small batches and paused while the screen catches up. */
 export class TerminalManager {
   private readonly terminals = new Map<string, Terminal>();
+  private readonly opening = new Set<string>();
 
   constructor(
     private readonly sessions: SessionManager,
@@ -28,8 +29,18 @@ export class TerminalManager {
   ) {}
 
   async open(sessionId: string, termId: string, cols: number, rows: number): Promise<void> {
-    if (this.terminals.has(termId)) throw new AppError('invalid', 'That terminal is already open.');
-    const channel = await this.sessions.connection(sessionId).shell(cols, rows);
+    if (this.terminals.has(termId) || this.opening.has(termId)) throw new AppError('invalid', 'That terminal is already open.');
+    const connection = this.sessions.connection(sessionId);
+    this.opening.add(termId);
+    const channel = await connection.shell(cols, rows).catch((err: unknown) => {
+      this.opening.delete(termId);
+      throw err;
+    });
+    // The tab was closed while its shell was still starting.
+    if (!this.opening.delete(termId)) {
+      channel.resume();
+      return void channel.close();
+    }
     const t: Terminal = { sessionId, channel, decoder: new StringDecoder('utf8'), buffer: '', timer: null, unacked: 0 };
     this.terminals.set(termId, t);
 
@@ -73,6 +84,7 @@ export class TerminalManager {
   }
 
   close(termId: string): void {
+    if (this.opening.delete(termId)) return;
     const t = this.terminals.get(termId);
     if (!t) return;
     // A paused channel never reports that it closed.

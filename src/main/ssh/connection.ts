@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import ssh2, { type ClientChannel, type ConnectConfig, type SFTPWrapper } from 'ssh2';
 import { AppError } from '@shared/errors';
 import type { AuthType, ExecResult, TransportInfo } from '@shared/types';
-import { inSh, quote } from './shell';
+import { inSh, quote, skipTo, usesSudo, widenSudo, withoutSudo } from './shell';
 
 // ssh2 is a CommonJS package. Named imports of it fail in the built app.
 const { Client, utils } = ssh2;
@@ -29,6 +29,18 @@ export interface ExecOptions {
 }
 
 export class HostRejected extends Error {}
+
+const NOT_ALLOWED = 'This needs administrator rights, and this user is not allowed to use sudo on this device.';
+
+interface SudoState {
+  root: boolean;
+  installed: boolean;
+  asks: boolean;
+  /** How the user's login shell names the exit code of the last command. */
+  status: string;
+  /** The password was right, but the rules on the device do not let this user become root. */
+  refused: boolean;
+}
 
 const DEFAULT_TIMEOUT = 30_000;
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
@@ -73,10 +85,12 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
   private readonly client = new Client();
   private sharedSftp: Promise<SFTPWrapper> | null = null;
   private sudoSecret: string | null = null;
-  private sudoNeedsPassword: boolean | null = null;
+  private sudoState: SudoState | null = null;
+  private loginTry: Promise<boolean> | null = null;
   private closed = false;
 
-  private constructor(private readonly loginPassword: string) {
+  /** The login password is usually the sudo password too. It is empty once sudo has refused it. */
+  private constructor(private loginPassword: string) {
     super();
   }
 
@@ -192,7 +206,7 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
     return new Promise((resolve, reject) => {
       const started = Date.now();
       this.client.exec(command, (err, channel) => {
-        if (err) return reject(new AppError('error', `The command could not be started: ${err.message}`));
+        if (err) return reject(channelError(err, 'The command could not be started'));
         const out: Buffer[] = [];
         const errOut: Buffer[] = [];
         let size = 0;
@@ -263,20 +277,52 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
    * so the interface can ask for it and try again.
    */
   async sudo(script: string, options: ExecOptions = {}): Promise<ExecResult> {
-    if (this.sudoNeedsPassword === null) {
-      const probe = await this.sh('[ "$(id -u)" = 0 ] && exit 0; command -v sudo >/dev/null || exit 9; sudo -n sh -c : 2>/dev/null');
-      if (probe.exitCode === 9) throw new AppError('error', 'This needs administrator rights, and sudo is not installed on this device.');
-      this.sudoNeedsPassword = probe.exitCode !== 0;
+    const sudo = await this.checkSudo();
+    if (sudo.root) return this.sh(script, options);
+    if (!sudo.asks) return this.sh(`sudo -n ${inSh(script)}`, options);
+    return this.sudoWithPassword(await this.knownSecret(), script, options);
+  }
+
+  /**
+   * Runs a command line that the user typed. Where it says sudo, it means the same as in a terminal:
+   * only that part runs as root, and ~ is still the user's own folder.
+   */
+  async execTyped(line: string, options: ExecOptions = {}): Promise<ExecResult> {
+    if (!usesSudo(line)) return this.exec(line, options);
+    const sudo = await this.checkSudo();
+    if (sudo.root) return this.exec(sudo.installed ? line : withoutSudo(line), options);
+    if (!sudo.asks) return this.exec(widenSudo(line), options);
+    // There is no terminal here for sudo to ask in. Once "sudo -v" has the password, sudo accepts later commands from
+    // the same shell. The exit on a line of its own matters: without it, a shell can hand its process over to the last
+    // command, and sudo would no longer see that shell as the parent.
+    const marker = randomBytes(12).toString('hex');
+    const input = `${await this.knownSecret()}\n${marker}\n`;
+    return this.exec(`sudo -S -p '' -v\nsh -c ${quote(skipTo(marker))}\n${widenSudo(line)}\nexit ${sudo.status}`, { ...options, stdin: input });
+  }
+
+  private async checkSudo(): Promise<SudoState> {
+    if (!this.sudoState) {
+      // -k ignores an answer that sudo still remembers from a terminal, because that runs out after some minutes.
+      const probe = await this.sh('id -u; command -v sudo >/dev/null; echo $?; sudo -k -n sh -c : 2>/dev/null; echo $?; echo "$SHELL"');
+      const [user, found, silent, shell = ''] = probe.stdout.split('\n');
+      this.sudoState = { root: user === '0', installed: found === '0', asks: silent !== '0', status: /(fish|csh)$/.test(shell) ? '$status' : '$?', refused: false };
     }
-    if (!this.sudoNeedsPassword) {
-      return this.sh(`if [ "$(id -u)" = 0 ]; then ${inSh(script)}; else sudo -n ${inSh(script)}; fi`, options);
+    if (!this.sudoState.root && !this.sudoState.installed) {
+      throw new AppError('error', 'This needs administrator rights, and sudo is not installed on this device.');
     }
-    if (this.sudoSecret === null) {
-      if (!this.loginPassword || !(await this.trySudoPassword(this.loginPassword))) {
-        throw new AppError('sudo-password', 'Enter your sudo password for this device.');
-      }
+    if (this.sudoState.refused) throw new AppError('error', NOT_ALLOWED);
+    return this.sudoState;
+  }
+
+  /** Tries the login password once, even when several commands need it at the same time. */
+  private async knownSecret(): Promise<string> {
+    if (this.sudoSecret === null && this.loginPassword) {
+      const password = this.loginPassword;
+      this.loginTry ??= this.trySudoPassword(password).finally(() => (this.loginTry = null));
+      if (!(await this.loginTry)) this.loginPassword = '';
     }
-    return this.sudoWithPassword(this.sudoSecret as string, script, options);
+    if (this.sudoSecret === null) throw new AppError('sudo-password', 'Enter your sudo password for this device.');
+    return this.sudoSecret;
   }
 
   /** Runs as root when that needs no question to the user, otherwise as the signed-in user. */
@@ -295,6 +341,10 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
 
   private async trySudoPassword(password: string): Promise<boolean> {
     const result = await this.sudoWithPassword(password, 'echo pipulse-ok', {});
+    if (/not in the sudoers file|may not run sudo|not allowed to (run|execute)/i.test(result.stderr)) {
+      if (this.sudoState) this.sudoState.refused = true;
+      throw new AppError('error', NOT_ALLOWED);
+    }
     if (result.stdout.trim() !== 'pipulse-ok') return false;
     this.sudoSecret = password;
     return true;
@@ -304,7 +354,7 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
     // sudo reads the password from the first input line. If it ever decides not to ask, that line would
     // reach the script, so the script first discards everything up to a random marker.
     const marker = randomBytes(12).toString('hex');
-    const guarded = `while IFS= read -r line; do [ "$line" = ${marker} ] && break; done; ${script}`;
+    const guarded = `${skipTo(marker)} ${script}`;
     const input = Buffer.concat([Buffer.from(`${password}\n${marker}\n`), Buffer.from(options.stdin ?? '')]);
     return this.sh(`sudo -k -S -p '' ${inSh(guarded)}`, { ...options, stdin: input });
   }
@@ -312,7 +362,7 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
   shell(cols: number, rows: number): Promise<ClientChannel> {
     this.assertOpen();
     return new Promise((resolve, reject) => {
-      this.client.shell({ term: 'xterm-256color', cols, rows }, (err, channel) => (err ? reject(new AppError('error', `The terminal could not be opened: ${err.message}`)) : resolve(channel)));
+      this.client.shell({ term: 'xterm-256color', cols, rows }, (err, channel) => (err ? reject(channelError(err, 'The terminal could not be opened')) : resolve(channel)));
     });
   }
 
@@ -336,7 +386,7 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
     this.assertOpen();
     return new Promise((resolve, reject) => {
       this.client.sftp((err, sftp) => {
-        if (err) return reject(new AppError('error', `This device does not offer file access over SFTP: ${err.message}`));
+        if (err) return reject(channelError(err, 'This device does not offer file access over SFTP'));
         sftp.on('error', () => {});
         resolve(sftp);
       });
@@ -350,6 +400,10 @@ export class SshConnection extends EventEmitter<{ close: [reason: string] }> {
     });
   }
 }
+
+/** Most devices allow ten things at once on one connection, and each terminal tab is one of them. */
+const channelError = (err: Error, what: string): AppError =>
+  new AppError('error', /channel open failure/i.test(err.message) ? 'This device allows no more terminals and commands at the same time. Close a terminal tab and try again.' : `${what}: ${err.message}`);
 
 /** Throws a readable error unless the command succeeded. */
 export function expectOk(result: ExecResult, what: string): ExecResult {

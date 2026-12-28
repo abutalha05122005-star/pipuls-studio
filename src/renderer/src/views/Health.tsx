@@ -46,6 +46,11 @@ function Vitals({ session }: { session: Session }) {
   const vitals = useStore((s) => s.vitals[session.id]);
   const paused = useStore((s) => s.paused);
   const t = vitals?.latest;
+  if (!t && paused) {
+    return (
+      <Empty icon={Pause} title="Readings are paused" action={<Button icon={Play} onClick={() => useStore.setState({ paused: false })}>Resume</Button>} />
+    );
+  }
   if (!t) return vitals?.error ? <Empty icon={TriangleAlert} title="No readings">{vitals.error}</Empty> : <Loading text="Taking the first reading…" />;
   const { trend } = vitals;
   const { memory: m, cpu, thermal } = t;
@@ -152,7 +157,7 @@ const modeName = (mode: string) => MODE_NAMES[mode] ?? `Special function (${mode
 type Bus = 'all' | 'I2C' | 'SPI' | 'UART' | 'PWM';
 type Change = Input<'gpio:set'>['changes'][number];
 
-function Inspector({ pin, live, busy, change }: { pin: HeaderPin; live: GpioPin | undefined; busy: boolean; change: (c: Change) => void }) {
+function Inspector({ pin, live, busy, canSwitchOff, change }: { pin: HeaderPin; live: GpioPin | undefined; busy: boolean; canSwitchOff: boolean; change: (c: Change) => void }) {
   const bcm = pin.bcm;
   if (pin.type !== 'gpio' || bcm === null) {
     return (
@@ -183,9 +188,10 @@ function Inspector({ pin, live, busy, change }: { pin: HeaderPin; live: GpioPin 
           value={live.mode}
           options={[
             { value: 'in', label: 'Input' },
-            { value: 'out', label: 'Output' }
+            { value: 'out', label: 'Output' },
+            ...(canSwitchOff ? [{ value: 'off', label: 'Not used' }] : [])
           ]}
-          onChange={(mode) => change({ bcm, mode: mode as 'in' | 'out' })}
+          onChange={(mode) => change({ bcm, mode: mode as 'in' | 'out' | 'off' })}
         />
       </div>
       <div className="field">
@@ -234,7 +240,7 @@ function Gpio({ session }: { session: Session }) {
     try {
       const next = await withSudo(session.id, () => api('gpio:get', { sessionId: session.id }));
       if (next) setState(next);
-      setError('');
+      setError(next ? '' : 'Reading the pins of this device needs your sudo password.');
     } catch (err) {
       setError(messageOf(err));
     }
@@ -242,13 +248,14 @@ function Gpio({ session }: { session: Session }) {
   }, [session.id]);
   useEffect(() => void sync(), [sync]);
 
-  const apply = async (changes: Change[]) => {
+  const apply = async (changes: Change[]): Promise<boolean> => {
     const special = changes.map((c) => state?.pins.find((p) => p.bcm === c.bcm)).filter((p) => p && /^a\d/.test(p.mode));
-    if (special.length && !(await confirm({ title: `Take over GPIO ${special[0]?.bcm}?`, body: `A driver is using it as ${special[0]?.func || 'a special function'}. Changing it can stop whatever is connected.`, action: 'Change it', danger: true }))) return;
+    if (special.length && !(await confirm({ title: `Take over GPIO ${special[0]?.bcm}?`, body: `A driver is using it as ${special[0]?.func || 'a special function'}. Changing it can stop whatever is connected.`, action: 'Change it', danger: true }))) return false;
     setBusy(true);
     const next = await attempt(() => withSudo(session.id, () => api('gpio:set', { sessionId: session.id, changes })));
     if (next) setState(next);
     setBusy(false);
+    return next !== undefined;
   };
 
   if (error && !state) return <Empty icon={TriangleAlert} title="The pins could not be read" action={<Button onClick={() => void sync()}>Try again</Button>}>{error}</Empty>;
@@ -263,6 +270,8 @@ function Gpio({ session }: { session: Session }) {
   }
 
   const live = (pin: HeaderPin) => state.pins.find((p) => p.bcm === pin.bcm);
+  // Only the Raspberry Pi 5 family can disconnect a pin, and its pins start that way.
+  const canSwitchOff = state.tool === 'pinctrl' && (/Raspberry Pi (5|500|Compute Module 5)/.test(session.system.model) || state.pins.some((p) => p.mode === 'off'));
   const highOutputs = state.pins.filter((p) => p.mode === 'out' && p.level === 1);
   const pinButton = (pin: HeaderPin) => {
     const now = live(pin);
@@ -300,8 +309,7 @@ function Gpio({ session }: { session: Session }) {
           title="Inputs and pins used by drivers are left alone"
           onClick={async () => {
             if (!(await confirm({ title: `Set ${plural(highOutputs.length, 'output')} low?`, body: `GPIO ${highOutputs.map((p) => p.bcm).join(', ')}. Inputs and pins used by drivers are left alone.`, action: 'Set low' }))) return;
-            await apply(highOutputs.map((p) => ({ bcm: p.bcm, level: 0 as const })));
-            toast('ok', 'Outputs are low.');
+            if (await apply(highOutputs.map((p) => ({ bcm: p.bcm, level: 0 as const })))) toast('ok', 'Outputs are low.');
           }}
         >
           All outputs low
@@ -312,7 +320,7 @@ function Gpio({ session }: { session: Session }) {
         <div className="header-40" role="group" aria-label="40-pin header">
           {HEADER.map(pinButton)}
         </div>
-        <Inspector pin={chosen} live={live(chosen)} busy={busy} change={(c) => void apply([c])} />
+        <Inspector pin={chosen} live={live(chosen)} busy={busy} canSwitchOff={canSwitchOff} change={(c) => void apply([c])} />
       </div>
     </section>
   );

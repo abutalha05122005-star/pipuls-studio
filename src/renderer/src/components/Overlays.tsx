@@ -1,5 +1,6 @@
 import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, CircleCheck, FolderOpen, Info, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { asRoot } from '@shared/shell';
 import type { Snippet } from '@shared/types';
 import { api } from '../lib/api';
 import { connectDevice, disconnectDevice } from '../lib/actions';
@@ -11,9 +12,16 @@ import { Button, IconButton } from './ui';
 
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
+  const dialogs = useStore((s) => s.dialogs.length);
+  const ref = useRef<HTMLDivElement>(null);
+  // An open dialog covers everything else on the page. Showing the messages again puts them on top of it.
+  useEffect(() => {
+    ref.current?.hidePopover();
+    if (toasts.length) ref.current?.showPopover();
+  }, [toasts, dialogs]);
   const Icon = { ok: CircleCheck, error: CircleAlert, info: Info };
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div className="toasts" role="status" aria-live="polite" popover="manual" ref={ref}>
       {toasts.map((t) => {
         const I = Icon[t.kind];
         return (
@@ -136,7 +144,7 @@ function PaletteBody() {
               detail: s.command,
               run: () => {
                 go('terminal');
-                sendToTerminal(active.id, `${s.sudo ? 'sudo ' : ''}${s.command}`);
+                sendToTerminal(active.id, s.sudo ? asRoot(s.command) : s.command);
               }
             }))
           ]

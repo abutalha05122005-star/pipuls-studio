@@ -22,6 +22,8 @@ export const base = {
 export const sudoer = 'pitest';
 /** sudo asks this user for nothing. */
 export const free = 'pifree';
+/** This user may not use sudo. */
+export const refused = 'pinosudo';
 
 export const root = (script: string) => execFileSync('sh', ['-c', script], { encoding: 'utf8' });
 

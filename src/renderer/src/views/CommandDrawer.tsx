@@ -1,5 +1,6 @@
 import { Pencil, Play, Plus, SquareTerminal, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { asRoot } from '@shared/shell';
 import { SNIPPET_CATEGORIES } from '@shared/snippets';
 import type { HistoryEntry, Session, Snippet } from '@shared/types';
 import { Badge, Button, Check, Empty, Field, IconButton, Modal, Segmented, TextInput } from '../components/ui';
@@ -146,13 +147,10 @@ export function CommandDrawer({ session, onClose }: { session: Session; onClose:
                       }}
                     />
                   )}
-                  <IconButton icon={SquareTerminal} size={15} label="Type into terminal" onClick={() => type(`${s.sudo ? 'sudo ' : ''}${s.command}`)} />
+                  <IconButton icon={SquareTerminal} size={15} label="Type into terminal" onClick={() => type(s.sudo ? asRoot(s.command) : s.command)} />
                   <IconButton icon={Play} size={15} label={`Run ${s.title}`} disabled={busy !== ''} onClick={() => void run(s.id, s.command, s.sudo)} />
                 </div>
-                <code>
-                  {s.sudo && 'sudo '}
-                  {s.command}
-                </code>
+                <code>{s.sudo ? asRoot(s.command) : s.command}</code>
                 <small className="muted">{s.description}</small>
               </li>
             ))}

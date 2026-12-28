@@ -916,15 +916,20 @@ details summary {
 }
 
 .toasts {
-  position: fixed;
-  right: 18px;
   /* Stays clear of the buttons along the bottom edge. */
-  bottom: 62px;
-  z-index: 50;
-  display: flex;
+  inset: auto 18px 62px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  overflow: visible;
   flex-direction: column;
   gap: 8px;
   width: min(400px, calc(100vw - 36px));
+}
+.toasts:popover-open {
+  display: flex;
 }
 .toast {
   display: flex;
@@ -1157,6 +1162,7 @@ details summary {
   flex: 1;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
   background: var(--bg);
 }
 .deck-body {
@@ -1227,6 +1233,11 @@ details summary {
   font-family: var(--mono);
   font-size: 13px;
 }
+@container (max-width: 640px) {
+  .command-bar .input {
+    flex-basis: 100%;
+  }
+}
 .side {
   display: flex;
   flex-direction: column;
@@ -1278,6 +1289,9 @@ details summary {
   min-width: 0;
   min-height: 0;
   container-type: inline-size;
+}
+.pane > .bar {
+  flex-wrap: wrap;
 }
 .pane + .pane {
   border-left: 1px solid var(--line);

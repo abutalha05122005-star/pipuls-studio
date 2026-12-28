@@ -1,5 +1,6 @@
 import { Copy, Download, Eraser, Library, Play, Plus, RotateCw, Search, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { asRoot } from '@shared/shell';
 import type { ExecResult, HistoryEntry, Session } from '@shared/types';
 import { Badge, Button, Check, Empty, IconButton, Modal, TextInput } from '../components/ui';
 import { api } from '../lib/api';
@@ -48,7 +49,7 @@ function OutputDialog({ command, result, onClose }: { command: string; result: E
 /** Runs a command outside the terminal and shows its output on its own. */
 export async function runCommand(session: Session, command: string, sudo: boolean): Promise<void> {
   const result = await attempt(() => withSudo(session.id, () => api('exec:run', { sessionId: session.id, command, sudo })));
-  if (result) await ask((done) => <OutputDialog command={sudo ? `sudo ${command}` : command} result={result} onClose={() => done(null)} />);
+  if (result) await ask((done) => <OutputDialog command={sudo ? asRoot(command) : command} result={result} onClose={() => done(null)} />);
 }
 
 function Screen({ id }: { id: string }) {
@@ -61,13 +62,16 @@ function CommandBar({ session }: { session: Session }) {
   const [text, setText] = useState('');
   const [sudo, setSudo] = useState(false);
   const [busy, setBusy] = useState(false);
-  const past = useRef<{ list: string[]; at: number }>({ list: [], at: -1 });
+  /** Position -1 is the text you are typing yourself. */
+  const past = useRef<{ list: string[]; at: number; typed: string }>({ list: [], at: -1, typed: '' });
 
   const recall = async (step: number) => {
     const p = past.current;
+    if (p.at === -1 && step < 0) return;
+    if (p.at === -1) p.typed = text;
     if (p.at === -1) p.list = [...new Set((await api('history:list').catch((): HistoryEntry[] => [])).map((h) => h.command))];
     p.at = Math.min(p.list.length - 1, Math.max(-1, p.at + step));
-    setText(p.list[p.at] ?? '');
+    setText(p.list[p.at] ?? p.typed);
   };
   const run = async () => {
     const command = text.trim();
@@ -90,7 +94,10 @@ function CommandBar({ session }: { session: Session }) {
         aria-label="Command"
         placeholder="Run a command and see its output on its own"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          past.current.at = -1;
+          setText(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
           e.preventDefault();
@@ -102,7 +109,7 @@ function CommandBar({ session }: { session: Session }) {
         disabled={!text.trim()}
         title="Type it into the terminal and press Enter"
         onClick={() => {
-          if (sendToTerminal(session.id, `${sudo ? 'sudo ' : ''}${text.trim()}\r`)) setText('');
+          if (sendToTerminal(session.id, `${sudo ? asRoot(text.trim()) : text.trim()}\r`)) setText('');
         }}
       >
         Send to terminal

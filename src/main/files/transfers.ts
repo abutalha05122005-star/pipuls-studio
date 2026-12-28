@@ -38,11 +38,11 @@ export function safeLocalName(name: string, windows = process.platform === 'win3
 }
 
 /** Names that differ only in case are one file on Windows. Later ones get a number. */
-export function uniqueName(name: string, taken: Set<string>): string {
+export function uniqueName(name: string, taken: Set<string>, fold = (n: string) => n.toLowerCase()): string {
   const { name: stem, ext } = path.parse(name);
   let candidate = name;
-  for (let i = 2; taken.has(candidate.toLowerCase()); i++) candidate = `${stem} (${i})${ext}`;
-  taken.add(candidate.toLowerCase());
+  for (let i = 2; taken.has(fold(candidate)); i++) candidate = `${stem} (${i})${ext}`;
+  taken.add(fold(candidate));
   return candidate;
 }
 
@@ -88,10 +88,17 @@ export class TransferManager {
     }
     const fold = (n: string) => (upload ? n : n.toLowerCase());
     const existing = new Set(present.map(fold));
+    // Two of the chosen items can end up with the same name here, and must not overwrite each other.
+    const taken = new Set<string>();
     const items = o.paths.map((source) => {
-      const name = upload ? path.basename(source) : safeLocalName(posix.basename(source));
+      const name = uniqueName(upload ? path.basename(source) : safeLocalName(posix.basename(source)), taken, fold);
       return { source, name, target: upload ? posix.join(destination, name) : path.join(destination, name), clash: existing.has(fold(name)) };
     });
+    for (const { info } of this.tasks.values()) {
+      if (info.finishedAt !== null || info.direction !== o.direction || (upload && info.sessionId !== o.sessionId)) continue;
+      const same = items.find((i) => fold(i.target) === fold(info.target));
+      if (same) throw new AppError('invalid', `${same.name} is already being copied to this folder.`);
+    }
     const conflicts = items.filter((i) => i.clash).map((i) => i.name);
     if (o.onConflict === 'ask' && conflicts.length) return { conflicts };
 

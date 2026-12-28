@@ -15,13 +15,16 @@ import { EditorState, type Extension } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { keymap } from '@codemirror/view';
 import { basicSetup, EditorView } from 'codemirror';
+import { RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { TextFile } from '@shared/types';
 import { Button, Check, Modal } from '../components/ui';
+import { connectDevice } from '../lib/actions';
 import { messageOf } from '../lib/api';
 import { confirm } from '../lib/dialogs';
 import { bytes } from '../lib/format';
-import { ask, isCode, toast } from '../lib/store';
+import { ask, isCode, toast, useStore } from '../lib/store';
+import { useUnsaved } from '../lib/unsaved';
 
 const legacy = (parser: StreamParser<unknown>) => StreamLanguage.define(parser);
 
@@ -62,6 +65,8 @@ export interface EditTarget {
   file: TextFile;
   /** Set for files on a device, where saving may need administrator rights. */
   sudo?: boolean;
+  /** The device the file is on. */
+  sessionId?: string;
   save: (content: string, expectedMs: number | null, sudo: boolean) => Promise<TextFile | undefined>;
   reload: (sudo: boolean) => Promise<TextFile | undefined>;
 }
@@ -76,19 +81,25 @@ function EditorDialog({ target, onClose }: { target: EditTarget; onClose: () => 
   const [sudo, setSudo] = useState(target.sudo ?? false);
   const [error, setError] = useState('');
   const save = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const offline = useStore((s) => s.sessions.find((x) => x.id === target.sessionId && !x.connected));
+  const connecting = useStore((s) => s.connecting !== null);
+  useUnsaved(target.title, dirty);
 
   const text = () => view.current?.state.sliceDoc() ?? '';
 
   const show = (next: TextFile) => {
     file.current = next;
     saved.current = next.content;
+    const separator = separatorOf(next.content);
     view.current?.destroy();
     view.current = new EditorView({
       parent: host.current as HTMLDivElement,
       state: EditorState.create({
         doc: next.content,
         extensions: [
-          EditorState.lineSeparator.of(separatorOf(next.content)),
+          EditorState.lineSeparator.of(separator),
+          // Text copied in Windows has Windows line breaks, which would end up as stray characters in a Linux file.
+          EditorView.clipboardInputFilter.of((pasted) => pasted.replace(/\r\n?|\n/g, separator)),
           keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (void save.current(), true) }]),
           basicSetup,
           APP_COLORS,
@@ -155,7 +166,15 @@ function EditorDialog({ target, onClose }: { target: EditTarget; onClose: () => 
         </>
       }
     >
-      {error && (
+      {offline && (
+        <div className="callout callout-warn" role="alert">
+          <span className="grow">{offline.name} is offline. Your text is still here, and you can save it after you reconnect.</span>
+          <Button icon={RotateCw} busy={connecting} onClick={() => void connectDevice(offline)}>
+            Reconnect
+          </Button>
+        </div>
+      )}
+      {error && !offline && (
         <p className="form-error" role="alert">
           {error}
         </p>

@@ -5,7 +5,7 @@ import { Badge, Empty, IconButton } from '../components/ui';
 import { api } from '../lib/api';
 import { confirm } from '../lib/dialogs';
 import { plural, when } from '../lib/format';
-import { attempt, toast, useStore } from '../lib/store';
+import { attempt, useStore } from '../lib/store';
 
 const HIDE_AFTER = 15;
 
@@ -124,8 +124,7 @@ export function Security() {
                   label={`Stop trusting ${h.host}`}
                   onClick={async () => {
                     if (!(await confirm({ title: `Stop trusting ${h.host}?`, body: 'PiPulse will ask you to check its fingerprint the next time you connect.', action: 'Stop trusting', danger: true }))) return;
-                    await attempt(() => api('hosts:remove', { id: h.id }));
-                    toast('ok', `${h.host} is no longer trusted.`);
+                    await attempt(() => api('hosts:remove', { id: h.id }), `${h.host} is no longer trusted.`);
                     load();
                   }}
                 />
