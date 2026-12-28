@@ -21,6 +21,7 @@ Fixes from a search for faults in 3.0.1.
 
 ### Display
 - An error from before a reconnect no longer stays on Health.
+- A folder path you are typing in Files is no longer replaced when a folder finishes loading.
 - Errors in Files stay visible until the next action, and the folder is refreshed after a transfer that failed halfway.
 - Messages appear above dialogs, and success is only reported after it happened.
 - The Ctrl+C button no longer wraps in a small window.

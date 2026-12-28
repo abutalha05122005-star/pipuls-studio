@@ -41,18 +41,21 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
   const [over, setOver] = useState(false);
   const anchor = useRef<string | null>(null);
   const request = useRef(0);
+  /** Someone is typing a path, which a folder that finishes loading must not replace. */
+  const typing = useRef(false);
   const src = useRef(source);
   src.current = source;
 
   const load = useCallback(async (path: string | undefined, keep = false) => {
     const mine = ++request.current;
+    if (!keep) typing.current = false;
     setLoading(true);
     try {
       const next = await src.current.list(path);
       // A slower answer for a folder you already left must not replace the current one.
       if (mine !== request.current) return;
       setListing(next);
-      setTyped(next.path);
+      if (!typing.current) setTyped(next.path);
       setError('');
       if (!keep) {
         setFailure('');
@@ -127,7 +130,7 @@ export function FilePane({ source, start, actions, onState }: { source: Source; 
         }}
       >
         <IconButton icon={ArrowUp} label="Up one folder" disabled={!listing?.parent} onClick={() => listing?.parent && void load(listing.parent)} />
-        <TextInput aria-label={`${source.title} folder`} className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <TextInput aria-label={`${source.title} folder`} className="mono" value={typed} onChange={(e) => ((typing.current = true), setTyped(e.target.value))} />
         <IconButton icon={RefreshCw} label="Refresh" onClick={() => (setFailure(''), reload())} />
       </form>
       {[error, failure].filter(Boolean).map((text) => (

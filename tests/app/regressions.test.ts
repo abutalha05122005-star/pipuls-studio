@@ -84,6 +84,19 @@ it('keeps an error in a file pane until the next action', async () => {
   await until(async () => (await page.getByRole('alert').count()) === 0);
 });
 
+it('leaves a folder path alone while you type it', async () => {
+  const pane = await openFolder();
+  const path = pane.getByLabel('Desk Pi folder');
+  await path.fill(`${remote}/d`);
+  shell(`echo n > ${remote}/later.txt`);
+  await pane.getByRole('button', { name: 'Refresh' }).click();
+  await pane.getByRole('option', { name: /later.txt/ }).waitFor();
+  expect(await path.inputValue()).toBe(`${remote}/d`);
+  await path.press('Enter');
+  await pane.getByRole('option', { name: /ok/ }).waitFor();
+  expect(await path.inputValue()).toBe(`${remote}/d`);
+});
+
 it('pastes Windows text into a Linux file without stray characters, and shows messages above the dialog', async () => {
   const { page, app } = running;
   const pane = await openFolder();
