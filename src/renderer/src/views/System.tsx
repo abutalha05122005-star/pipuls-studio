@@ -499,12 +499,12 @@ function Schedule({ session }: { session: Session }) {
       <div className="row wrap">
         <span className="muted">Add a line</span>
         {CRON_PRESETS.map(([label, when]) => (
-          <Button key={label} onClick={() => change(`${text}${text && !text.endsWith('\n') ? '\n' : ''}${when} /path/to/command\n`)}>
+          <Button key={label} disabled={busy} onClick={() => change(`${text}${text && !text.endsWith('\n') ? '\n' : ''}${when} /path/to/command\n`)}>
             {label}
           </Button>
         ))}
       </div>
-      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" value={text} onChange={(e) => change(e.target.value)} />
+      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" readOnly={busy} value={text} onChange={(e) => change(e.target.value)} />
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="grow" />

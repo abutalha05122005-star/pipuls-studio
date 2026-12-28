@@ -4,11 +4,11 @@ From version 3 on, the Android app has [its own changelog](mobile-app/CHANGELOG.
 
 ## 3.0.2
 
-Fixes from a search for faults in 3.0.1. Each one now has a test.
+Fixes from a search for faults in 3.0.1.
 
 ### Nothing gets lost
 - Closing the window or quitting asks first when a file or schedule has unsaved text.
-- Reconnecting, or a schedule that changed on the device, no longer throws away a schedule you are editing.
+- Reconnecting, or a schedule that changed on the device, no longer throws away a schedule you are editing, and neither does looking at another screen.
 - Uploading two files with the same name from different folders keeps both. Before, one replaced the other.
 - A file that is already being copied to a folder can't be copied there a second time at the same moment.
 
