@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -87,7 +88,10 @@ fun HomeScreen(model: AppModel, vault: OpenVault) {
         },
         bottomBar = {
             if (!isTyping) NavigationBar(containerColor = Palette.card) {
-                for (item in Tab.entries) NavigationBarItem(tab == item, { tab = item }, { Icon(item.icon, null) }, label = { Text(item.label) })
+                for (item in Tab.entries) NavigationBarItem(
+                    tab == item, { tab = item }, { Icon(item.icon, null) }, label = { Text(item.label) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Palette.crimson, selectedTextColor = Palette.text),
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },

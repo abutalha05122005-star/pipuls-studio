@@ -26,9 +26,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,6 +84,19 @@ fun <T> Loaded(loader: Loader<T>, content: @Composable (T) -> Unit) {
         else -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     }
 }
+
+/** A button for something that is not the main thing to do here. The usual colour of its text looks switched off on this background. */
+@Composable
+fun PlainButton(label: String, onPress: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    OutlinedButton(onPress, modifier, enabled, colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.text)) { Text(label) }
+
+/** The main thing to do on a screen that is already full. */
+@Composable
+fun MainButton(label: String, icon: ImageVector, modifier: Modifier = Modifier, onPress: () -> Unit) =
+    ExtendedFloatingActionButton(onPress, modifier.padding(16.dp), containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Icon(icon, null)
+        Text(label, Modifier.padding(start = 8.dp))
+    }
 
 @Composable
 fun Busy() = CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)

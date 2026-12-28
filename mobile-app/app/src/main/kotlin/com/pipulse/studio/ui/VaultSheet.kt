@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,7 +56,7 @@ fun VaultSheet(model: AppModel, vault: OpenVault, onClose: () -> Unit) {
             Text(vault.name, style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ onClose(); model.lock() }) { Text(if (vault.hasPin) "Lock" else "Switch vault") }
-                OutlinedButton({ isChangingPin = true }) { Text(if (vault.hasPin) "Change PIN" else "Set a PIN") }
+                PlainButton(if (vault.hasPin) "Change PIN" else "Set a PIN", { isChangingPin = true })
                 if (vault.hasPin) TextButton({ isRemovingPin = true }) { Text("Remove PIN") }
             }
             Text(if (vault.hasPin) "Locks by itself after 5 minutes out of the app." else "Without a PIN, anyone who can use this unlocked phone can open the vault.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
@@ -73,7 +72,7 @@ fun VaultSheet(model: AppModel, vault: OpenVault, onClose: () -> Unit) {
                     IconButton({ deletingNote = item }) { Icon(Icons.Outlined.DeleteOutline, "Delete ${item.title}", tint = Palette.muted) }
                 }
             }
-            OutlinedButton({ note = Note(title = "", body = "", updatedAt = 0) }, Modifier.fillMaxWidth()) { Text("New note") }
+            PlainButton("New note", { note = Note(title = "", body = "", updatedAt = 0) }, Modifier.fillMaxWidth())
 
             Text("Trusted devices", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
             Text(if (model.trustedHosts.isEmpty()) "None yet. You are asked the first time you connect to a device." else "PiPulse refuses to connect if one of these shows another identity.", color = Palette.muted)

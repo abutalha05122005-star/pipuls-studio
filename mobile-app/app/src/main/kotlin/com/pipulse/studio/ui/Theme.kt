@@ -17,6 +17,8 @@ object Palette {
     val border = Color(0xFF243044)
     val crimson = Color(0xFFFF2A6D)
     val green = Color(0xFF10B981)
+    /** Dark enough to be seen behind white. */
+    val greenFill = Color(0xFF059669)
     val cyan = Color(0xFF22D3EE)
     val amber = Color(0xFFF59E0B)
     val red = Color(0xFFF87171)

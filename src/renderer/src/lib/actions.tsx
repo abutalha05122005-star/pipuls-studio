@@ -31,6 +31,7 @@ export async function connectDevice(profile: Pick<Profile, 'id' | 'name'>, accep
       const yes = await confirm({
         title: `First time connecting to ${profile.name}`,
         action: 'Trust and connect',
+        careful: true,
         body: (
           <>
             <p>

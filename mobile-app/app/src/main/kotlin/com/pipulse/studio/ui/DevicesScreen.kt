@@ -28,12 +28,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -95,10 +93,7 @@ fun DevicesScreen(model: AppModel, vault: OpenVault) {
                     )
                 }
             }
-            ExtendedFloatingActionButton({ editing = Device() }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                Icon(Icons.Outlined.Add, null)
-                Text("Add device", Modifier.padding(start = 8.dp))
-            }
+            MainButton("Add device", Icons.Outlined.Add, Modifier.align(Alignment.BottomEnd)) { editing = Device() }
         }
     }
     editing?.let { device ->
@@ -143,9 +138,9 @@ private fun DeviceCard(device: Device, isConnecting: Boolean, session: DeviceSes
             if (session != null) VitalsView(session)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    session != null -> OutlinedButton(onDisconnect) { Text("Disconnect") }
+                    session != null -> PlainButton("Disconnect", onDisconnect)
                     isConnecting -> {
-                        OutlinedButton(onDisconnect) { Text("Cancel") }
+                        PlainButton("Cancel", onDisconnect)
                         Busy()
                     }
                     else -> {
@@ -271,14 +266,14 @@ private fun DeviceEditor(start: Device, isNew: Boolean, onClose: () -> Unit, onS
                     OutlinedTextField(device.privateKey, { device = device.copy(privateKey = it) }, Modifier.fillMaxWidth(), label = { Text("Private key") }, textStyle = Mono, minLines = 4, maxLines = 8, keyboardOptions = plain.copy(keyboardType = KeyboardType.Password), supportingText = { Text("Paste the whole key, or choose its file.") })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ chooseKey.launch(arrayOf("*/*")) }) { Text("Choose key file") }
+                    PlainButton("Choose key file", { chooseKey.launch(arrayOf("*/*")) })
                     if (device.privateKey.isNotEmpty()) TextButton({ device = device.copy(privateKey = "") }) { Text("Remove key") }
                 }
                 SecretField(device.passphrase, { device = device.copy(passphrase = it) }, "Passphrase of the key, if it has one")
             }
             problem?.let { Text(it, color = Palette.red) }
             Button({ finish(true) }, Modifier.fillMaxWidth()) { Text("Save and connect") }
-            OutlinedButton({ finish(false) }, Modifier.fillMaxWidth()) { Text("Save") }
+            PlainButton("Save", { finish(false) }, Modifier.fillMaxWidth())
         }
     }
 }

@@ -3,7 +3,8 @@ import { Button, Field, Modal, TextInput } from '../components/ui';
 import { api, messageOf } from './api';
 import { ask, isCode } from './store';
 
-export async function confirm(o: { title: string; body: ReactNode; action: string; danger?: boolean }): Promise<boolean> {
+/** With `danger` or `careful`, a quick press of Enter means no. */
+export async function confirm(o: { title: string; body: ReactNode; action: string; danger?: boolean; careful?: boolean }): Promise<boolean> {
   const answer = await ask<true>((done) => (
     <Modal
       title={o.title}
@@ -11,10 +12,10 @@ export async function confirm(o: { title: string; body: ReactNode; action: strin
       onSubmit={() => done(true)}
       footer={
         <>
-          <Button onClick={() => done(null)} autoFocus={o.danger}>
+          <Button data-start={o.danger || o.careful || undefined} onClick={() => done(null)}>
             Cancel
           </Button>
-          <Button type="submit" kind={o.danger ? 'danger' : 'primary'} autoFocus={!o.danger}>
+          <Button type="submit" kind={o.danger ? 'danger' : 'primary'}>
             {o.action}
           </Button>
         </>
@@ -34,7 +35,7 @@ export async function tell(title: string, body: ReactNode): Promise<void> {
       onClose={() => done(null)}
       onSubmit={() => done(true)}
       footer={
-        <Button type="submit" kind="primary" autoFocus>
+        <Button type="submit" kind="primary">
           OK
         </Button>
       }
@@ -81,13 +82,7 @@ function PromptDialog(o: { title: string; label: string; initial: string; action
       }
     >
       <Field label={o.label} hint={o.hint}>
-        <TextInput
-          ref={input}
-          autoFocus
-          type={o.secret ? 'password' : 'text'}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
+        <TextInput ref={input} type={o.secret ? 'password' : 'text'} value={value} onChange={(e) => setValue(e.target.value)} />
       </Field>
       {error && (
         <p className="form-error" role="alert">

@@ -20,9 +20,9 @@ export function IconButton({ icon: Icon, label, active, className = '', size = 1
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({ label, hint, className = '', children }: { label: string; hint?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <label className="field">
+    <label className={`field ${className}`}>
       <span className="field-label">{label}</span>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
@@ -62,7 +62,13 @@ export function Modal({ title, onClose, children, footer, wide, onSubmit }: { ti
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    // The browser would start on the close button. Start where people type or answer instead.
+    for (const place of ['[data-start]', '.modal-body :is(input, select, textarea):enabled', '.modal-foot .btn-primary:enabled', '.modal-foot .btn']) {
+      const element = dialog.querySelector<HTMLElement>(place);
+      if (element) return element.focus();
+    }
   }, []);
   return (
     <dialog

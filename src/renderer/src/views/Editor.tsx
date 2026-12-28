@@ -58,7 +58,7 @@ function separatorOf(content: string): '\r\n' | '\n' {
   return all > 0 && all === windows ? '\r\n' : '\n';
 }
 
-const APP_COLORS = EditorView.theme({ '&': { backgroundColor: '#090d16' }, '.cm-gutters': { backgroundColor: '#090d16' } });
+const APP_COLORS = EditorView.theme({ '&': { backgroundColor: '#090d16' }, '.cm-gutters': { backgroundColor: '#090d16' }, '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: '#1e293b66' } });
 
 export interface EditTarget {
   title: string;

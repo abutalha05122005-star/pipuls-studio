@@ -41,8 +41,10 @@ it('offers to try again when the sudo question for the pins is cancelled', async
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByText(/needs your sudo password/).waitFor();
   await page.getByRole('button', { name: 'Try again' }).click();
-  await page.getByLabel(/Your sudo password/).fill('correct horse');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel(/Your sudo password/).waitFor();
+  // The question starts in its field, so you can type straight away.
+  await page.keyboard.type('correct horse');
+  await page.keyboard.press('Enter');
   await page.getByRole('button', { name: /GPIO 17, pin 11, Output, high/ }).waitFor();
 });
 
@@ -210,4 +212,32 @@ it('can resume readings on a device that was connected while they were paused', 
   await page.getByText('Readings are paused').waitFor();
   await page.getByRole('button', { name: 'Resume' }).click();
   await page.getByRole('heading', { name: 'Processor' }).waitFor();
+});
+
+it('keeps every button on the screen in the smallest window', async () => {
+  const { page, app } = running;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(960, 620));
+  const width = await page.evaluate(() => innerWidth);
+  const rightOf = async (name: RegExp) => {
+    const box = await page.getByRole('button', { name }).first().boundingBox();
+    return (box?.x ?? Infinity) + (box?.width ?? 0);
+  };
+  await page.keyboard.press('Alt+5');
+  await page.getByRole('tab', { name: 'Processes' }).click();
+  await page.getByRole('cell', { name: 'sshd', exact: true }).first().waitFor();
+  expect(await rightOf(/^Force$/)).toBeLessThan(width);
+  await page.keyboard.press('Alt+3');
+  const transfers = page.getByRole('complementary', { name: 'Transfers' });
+  if (await transfers.isVisible()) await transfers.getByRole('button', { name: 'Close' }).click();
+  for (const pane of await page.locator('.pane > .bar').all()) expect((await pane.boundingBox())?.height).toBeLessThan(50);
+  // A full bar means 100 percent.
+  await page.keyboard.press('Alt+4');
+  const meter = page.getByRole('meter', { name: 'Core 1', exact: true });
+  await meter.waitFor();
+  const [share, shown] = await meter.evaluate((m) => {
+    const bar = m.firstElementChild as HTMLElement;
+    bar.style.width = '100%';
+    return [m.getBoundingClientRect().width, bar.getBoundingClientRect().width];
+  });
+  expect(shown).toBeCloseTo(share as number, 0);
 });

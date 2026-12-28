@@ -91,7 +91,9 @@ function Processes({ session }: { session: Session }) {
             {list.slice(0, 400).map((p) => (
               <tr key={p.pid}>
                 <td className="num">{p.pid}</td>
-                <td>{p.name}</td>
+                <td className="name" title={p.name}>
+                  {p.name}
+                </td>
                 <td>{p.user}</td>
                 <td className="num">{p.cpu.toFixed(1)}%</td>
                 <td className="num" title={`${p.mem}%`}>
@@ -101,10 +103,10 @@ function Processes({ session }: { session: Session }) {
                   {p.command}
                 </td>
                 <td className="actions">
-                  <Button kind="ghost" disabled={p.pid < 2} onClick={() => void stop(p, 'TERM')}>
+                  <Button kind="ghost" title="Ask it to close" disabled={p.pid < 2} onClick={() => void stop(p, 'TERM')}>
                     Stop
                   </Button>
-                  <Button kind="ghost" disabled={p.pid < 2} onClick={() => void stop(p, 'KILL')}>
+                  <Button kind="ghost" title="Stop it at once" disabled={p.pid < 2} onClick={() => void stop(p, 'KILL')}>
                     Force
                   </Button>
                 </td>
@@ -173,7 +175,7 @@ function Services({ session }: { session: Session }) {
               <tr key={s.unit}>
                 <td>
                   {s.unit.replace(/\.service$/, '')}
-                  <small className="muted">{s.description}</small>
+                  {s.description !== s.unit && <small className="muted">{s.description}</small>}
                 </td>
                 <td>
                   <Badge tone={s.active === 'active' ? 'ok' : s.active === 'failed' ? 'bad' : 'muted'}>{s.active === 'active' ? (s.sub === 'running' ? 'Running' : `Active (${s.sub})`) : s.active === 'failed' ? 'Failed' : 'Stopped'}</Badge>
@@ -234,22 +236,22 @@ function Network({ session }: { session: Session }) {
           ))}
         </div>
         <form
-          className="row wrap is-end"
+          className="tunnel-form"
           onSubmit={(e) => {
             e.preventDefault();
             void open();
           }}
         >
           <Field label="Name">
-            <TextInput value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
+            <TextInput value={form.label} placeholder="Web page" onChange={(e) => setForm({ ...form, label: e.target.value })} />
           </Field>
-          <Field label="Port on this computer">
+          <Field label="Port on this computer" className="is-port">
             <TextInput inputMode="numeric" value={form.localPort} onChange={(e) => setForm({ ...form, localPort: e.target.value })} />
           </Field>
-          <Field label="Address, seen from the device">
+          <Field label="Address there">
             <TextInput value={form.remoteHost} onChange={(e) => setForm({ ...form, remoteHost: e.target.value })} />
           </Field>
-          <Field label="Port there">
+          <Field label="Port there" className="is-port">
             <TextInput inputMode="numeric" value={form.remotePort} onChange={(e) => setForm({ ...form, remotePort: e.target.value })} />
           </Field>
           <Button type="submit" kind="primary" icon={Plus}>
@@ -504,7 +506,7 @@ function Schedule({ session }: { session: Session }) {
           </Button>
         ))}
       </div>
-      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" readOnly={busy} value={text} onChange={(e) => change(e.target.value)} />
+      <textarea className="input mono" rows={16} spellCheck={false} aria-label="Schedule" placeholder="0 3 * * * /home/pi/backup.sh" readOnly={busy} value={text} onChange={(e) => change(e.target.value)} />
       {error && <p className="form-error">{error}</p>}
       <div className="row">
         <span className="grow" />

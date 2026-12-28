@@ -30,10 +30,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -93,9 +94,9 @@ private fun ServicesView(session: DeviceSession, services: List<Service>) {
                     Box(Modifier.size(10.dp).background(if (service.active == "failed") Palette.red else if (service.isRunning) Palette.green else Palette.border, CircleShape))
                     Column(Modifier.weight(1f)) {
                         Text(service.name)
-                        if (service.description.isNotEmpty()) Text(service.description, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                        if (service.description.isNotEmpty() && service.description != service.unit) Text(service.description, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (session.busyService == service.unit) Busy() else Text(if (service.isMasked) "masked" else service.sub, color = if (service.active == "failed") Palette.red else Palette.muted, style = MaterialTheme.typography.bodySmall)
+                    if (session.busyService == service.unit) Busy() else Text(stateText(service), color = if (service.active == "failed") Palette.red else Palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
                 if (open == service.unit) Row(Modifier.padding(start = 22.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
                     val isFree = session.busyService == null
@@ -120,6 +121,14 @@ private fun ServicesView(session: DeviceSession, services: List<Service>) {
         ConfirmDialog("Stop ${service.name}?", warning, "Stop", isDangerous = true, onDismiss = { stopping = null }) { session.control(service, ServiceAction.STOP) }
     }
     session.log?.let { (service, text) -> LogSheet(service, text) { session.log = null } }
+}
+
+private fun stateText(service: Service) = when {
+    service.isMasked -> "Blocked"
+    service.active == "failed" -> "Failed"
+    !service.isRunning -> "Stopped"
+    service.sub == "running" -> "Running"
+    else -> "Active (${service.sub})"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,7 +156,7 @@ private fun NetworkView(session: DeviceSession, network: Network) = LazyColumn(M
                 Column(Modifier.padding(16.dp, 10.dp)) {
                     Row {
                         Text(card.name, Modifier.weight(1f))
-                        Text(card.state.lowercase(), color = if (card.state == "UP") Palette.green else Palette.muted, style = MaterialTheme.typography.bodySmall)
+                        if (card.state != "UNKNOWN") Text(card.state.lowercase(), color = if (card.state == "UP") Palette.green else Palette.muted, style = MaterialTheme.typography.bodySmall)
                     }
                     for (address in card.addresses) SelectionContainer { Text(address, color = Palette.muted, style = Mono) }
                 }
@@ -168,10 +177,10 @@ private fun NetworkView(session: DeviceSession, network: Network) = LazyColumn(M
                     Box(Modifier.size(10.dp).background(if (peer.isOnline) Palette.green else Palette.border, CircleShape).semantics { contentDescription = if (peer.isOnline) "Online" else "Offline" })
                     Column(Modifier.weight(1f)) {
                         Text(peer.name)
-                        Text(listOf(peer.address, peer.os, session.pings[peer.address].orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                        Text(listOf(peer.address, peer.os, if (peer.isOnline) session.pings[peer.address].orEmpty() else "offline").filter { it.isNotEmpty() }.joinToString(", "), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                     }
                     if (peer.address in session.pings && session.pings[peer.address] == null) Busy()
-                    else TextButton({ session.ping(peer.address) }, enabled = peer.address.isNotEmpty()) { Text("Ping") }
+                    else TextButton({ session.ping(peer.address) }, enabled = peer.isOnline && peer.address.isNotEmpty()) { Text("Ping") }
                 }
             }
         }
@@ -184,7 +193,7 @@ private fun PinsView(session: DeviceSession, pins: List<Pin>) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         items(pins, { it.number }) { pin ->
             Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).background(if (pin.isHigh == true) Palette.crimson else Palette.border, CircleShape))
+                Box(Modifier.size(10.dp).background(if (pin.isHigh == true) Palette.green else Palette.border, CircleShape))
                 Column(Modifier.weight(1f)) {
                     Text("GPIO ${pin.number}")
                     Text(
@@ -199,8 +208,8 @@ private fun PinsView(session: DeviceSession, pins: List<Pin>) {
                 }
                 when {
                     session.busyPin == pin.number -> Busy()
-                    pin.isOutput -> Switch(pin.isHigh == true, { session.drive(pin, it) }, Modifier.semantics { contentDescription = "GPIO ${pin.number} high" }, enabled = session.busyPin == null)
-                    else -> OutlinedButton({ asking = pin }, enabled = session.busyPin == null) { Text("Use as output") }
+                    pin.isOutput -> Switch(pin.isHigh == true, { session.drive(pin, it) }, Modifier.semantics { contentDescription = "GPIO ${pin.number} high" }, enabled = session.busyPin == null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Palette.greenFill))
+                    else -> PlainButton("Use as output", { asking = pin }, enabled = session.busyPin == null)
                 }
             }
             HorizontalDivider(color = Palette.border)

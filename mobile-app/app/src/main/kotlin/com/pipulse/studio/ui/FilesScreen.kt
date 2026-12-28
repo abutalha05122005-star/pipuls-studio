@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,10 +93,7 @@ fun FilesScreen(session: DeviceSession) {
                     items(files, { it.path }) { file -> FileRow(file, { if (file.isFolder && !file.isLink) session.openFolder(file.path) else chosen = file }) { chosen = file } }
                 }
             }
-            if (folder != null) ExtendedFloatingActionButton({ choose.launch(arrayOf("*/*")) }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                Icon(Icons.Outlined.Upload, null)
-                Text("Upload", Modifier.padding(start = 8.dp))
-            }
+            if (folder != null) MainButton("Upload", Icons.Outlined.Upload, Modifier.align(Alignment.BottomEnd)) { choose.launch(arrayOf("*/*")) }
         }
         session.transfer?.let { TransferBar(it, session::stopTransfer) }
     }

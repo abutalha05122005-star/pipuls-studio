@@ -16,6 +16,13 @@ Fixes from a search for faults in 3.0.1.
 - An unexpected error ends one action with a message, not the whole app.
 - After the last vault is deleted, the app offers to create a new one.
 
+Polish:
+
+- **Add device** and **Upload** stand out, and other buttons no longer look switched off.
+- A high GPIO pin is green, as in the Windows app. It was the colour of a warning before.
+- Services are Running, Stopped, Failed or Blocked, instead of the words systemd uses.
+- Tailscale devices that are offline say so, and can't be pinged.
+
 ## 3.0.1
 
 - GPIO pins were not shown when `pinctrl` is in `/usr/local/bin` and needs root, as on Kali.

@@ -25,7 +25,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -144,7 +143,7 @@ private fun QuickCommands(model: AppModel, vault: OpenVault, onDismiss: () -> Un
                 if (isAdding) NewCommand { command ->
                     if (command != null) model.addCommand(command)
                     isAdding = false
-                } else OutlinedButton({ isAdding = true }, Modifier.fillMaxWidth().padding(16.dp)) { Text("Add command") }
+                } else PlainButton("Add command", { isAdding = true }, Modifier.fillMaxWidth().padding(16.dp))
             }
         }
     }
@@ -159,6 +158,6 @@ private fun NewCommand(onDone: (QuickCommand?) -> Unit) = Column(Modifier.paddin
     OutlinedTextField(command, { command = it }, Modifier.fillMaxWidth(), label = { Text("Command") }, textStyle = Mono)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button({ onDone(QuickCommand(label = label.trim(), command = command.trim())) }, enabled = label.isNotBlank() && command.isNotBlank()) { Text("Save") }
-        OutlinedButton({ onDone(null) }) { Text("Cancel") }
+        PlainButton("Cancel", { onDone(null) })
     }
 }

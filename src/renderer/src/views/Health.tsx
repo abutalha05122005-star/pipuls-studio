@@ -55,7 +55,7 @@ function Vitals({ session }: { session: Session }) {
   const { trend } = vitals;
   const { memory: m, cpu, thermal } = t;
   return (
-    <section aria-label="Health" className="stack">
+    <section aria-label="Health" className="stack health">
       <div className="row wrap">
         <h2 className="grow">Health</h2>
         <span className="muted">
@@ -115,7 +115,7 @@ function Vitals({ session }: { session: Session }) {
         </article>
         <article className="card">
           <h3>Disks</h3>
-          <ul className="meters">
+          <ul className="meters is-tall">
             {t.disks.map((d) => (
               <li key={d.mount} title={`${d.device}, ${d.fstype}`}>
                 <span>{d.mount}</span>

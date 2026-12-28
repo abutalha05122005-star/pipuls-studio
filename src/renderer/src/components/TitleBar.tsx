@@ -32,9 +32,11 @@ export function TitleBar() {
           <span>
             CPU <b>{t?.cpu.usagePercent == null ? '–' : `${Math.round(t.cpu.usagePercent)}%`}</b>
           </span>
-          <span className={(t?.thermal.tempC ?? 0) >= 80 ? 'is-hot' : ''}>
-            Temp <b>{t?.thermal.tempC == null ? '–' : `${Math.round(t.thermal.tempC)}°C`}</b>
-          </span>
+          {t?.thermal.tempC != null && (
+            <span className={t.thermal.tempC >= 80 ? 'is-hot' : ''}>
+              Temp <b>{Math.round(t.thermal.tempC)}°C</b>
+            </span>
+          )}
           <span>
             Memory <b>{t ? `${Math.round(t.memory.usagePercent)}%` : '–'}</b>
           </span>

@@ -36,7 +36,7 @@ function SnippetEditor({ initial, done }: { initial?: Snippet; done: (saved: tru
       }
     >
       <Field label="Name">
-        <TextInput autoFocus value={s.title} onChange={(e) => setS({ ...s, title: e.target.value })} />
+        <TextInput value={s.title} onChange={(e) => setS({ ...s, title: e.target.value })} />
       </Field>
       <Field label="Command">
         <textarea className="input mono" rows={3} spellCheck={false} value={s.command} onChange={(e) => setS({ ...s, command: e.target.value })} />

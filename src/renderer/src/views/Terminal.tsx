@@ -25,6 +25,9 @@ function OutputDialog({ command, result, onClose }: { command: string; result: E
           <Button icon={Download} onClick={() => void attempt(() => api('app:saveText', { suggestedName: 'output.txt', text }))}>
             Save as
           </Button>
+          <Button kind="primary" onClick={onClose}>
+            Close
+          </Button>
         </>
       }
     >
@@ -49,7 +52,7 @@ function OutputDialog({ command, result, onClose }: { command: string; result: E
 /** Runs a command outside the terminal and shows its output on its own. */
 export async function runCommand(session: Session, command: string, sudo: boolean): Promise<void> {
   const result = await attempt(() => withSudo(session.id, () => api('exec:run', { sessionId: session.id, command, sudo })));
-  if (result) await ask((done) => <OutputDialog command={sudo ? asRoot(command) : command} result={result} onClose={() => done(null)} />);
+  if (result) void ask((done) => <OutputDialog command={sudo ? asRoot(command) : command} result={result} onClose={() => done(null)} />);
 }
 
 function Screen({ id }: { id: string }) {

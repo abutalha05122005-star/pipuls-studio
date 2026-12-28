@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,7 +79,7 @@ fun VaultScreen(model: AppModel) = Surface(Modifier.fillMaxSize()) {
                     Text("Choose a vault", style = MaterialTheme.typography.titleLarge)
                     for (vault in vaults) VaultRow(model, vault) { if (vault.hasPin) chosen = vault else model.unlock(vault, "") }
                     Problem(model)
-                    OutlinedButton({ model.unlockProblem = null; isCreating = true }, Modifier.fillMaxWidth()) { Text("New vault") }
+                    PlainButton("New vault", { model.unlockProblem = null; isCreating = true }, Modifier.fillMaxWidth())
                 }
             }
         }

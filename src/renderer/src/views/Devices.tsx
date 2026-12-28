@@ -90,7 +90,7 @@ function DeviceEditor({ initial, existing, done }: { initial: Partial<Draft>; ex
       )}
       <div className="grid-2">
         <Field label="Name">
-          <TextInput autoFocus value={d.name} placeholder={d.host || 'Living room Pi'} onChange={(e) => change({ name: e.target.value })} />
+          <TextInput value={d.name} placeholder={d.host || 'Living room Pi'} onChange={(e) => change({ name: e.target.value })} />
         </Field>
         <Field label="Type">
           <select className="input" value={d.osType} onChange={(e) => change({ osType: e.target.value as OsType })}>

@@ -25,7 +25,16 @@ Fixes from a search for faults in 3.0.1.
 - Errors in Files stay visible until the next action, and the folder is refreshed after a transfer that failed halfway.
 - Messages appear above dialogs, and success is only reported after it happened.
 - The Ctrl+C button no longer wraps in a small window.
+- The bars for processor cores and disks reach their full length. In a wide window they showed less than the number next to them.
+- In a small window, the buttons to stop a process and to make a new file no longer go off the screen or onto a line of their own.
 - Deleting a device closes its tabs and stops a connection that is still being made.
+
+### Polish
+- Dialogs start in the field you have to fill in, so you can type a password or a name straight away. A dialog that deletes, or that trusts a new device, starts on **Cancel**.
+- The result of a command has a **Close** button.
+- Disks show their name and size above a longer bar, and the health screen keeps an even layout in small windows.
+- The form for a new tunnel fits on one line.
+- Checkboxes and lists match the rest of the app. The temperature is left out at the top when the device has no sensor.
 
 ### Other
 - A GPIO pin on a Raspberry Pi 5 can go back to **Not used**.

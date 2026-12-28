@@ -330,6 +330,7 @@ button:disabled {
   background: var(--raised);
   font-weight: 550;
   white-space: nowrap;
+  transition: background 0.12s;
 }
 .btn:hover:not(:disabled) {
   background: #22304a;
@@ -400,6 +401,19 @@ button:disabled {
 textarea.input {
   resize: vertical;
 }
+select.input {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position:
+    right 14px center,
+    right 9px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+select.input.is-small {
+  padding-right: 26px;
+}
 .input.is-small {
   width: auto;
   min-height: 28px;
@@ -435,7 +449,34 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
+  flex: none;
   accent-color: var(--brand-fill);
+}
+/* In high contrast mode, Windows draws the box itself. */
+@media not (forced-colors: active) {
+  input[type='checkbox'] {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    border: 1px solid #64748b;
+    border-radius: 4px;
+    background: #0c1322;
+  }
+  input[type='checkbox']:checked {
+    border-color: var(--brand-fill);
+    background: var(--brand-fill);
+  }
+  input[type='checkbox']:checked::after {
+    content: '';
+    width: 9px;
+    height: 5px;
+    border: solid #fff;
+    border-width: 0 0 2px 2px;
+    transform: translateY(-1px) rotate(-45deg);
+  }
+  input[type='checkbox']:disabled {
+    opacity: 0.5;
+  }
 }
 .switch {
   position: relative;
@@ -576,11 +617,6 @@ input[type='checkbox'] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px 18px;
-}
-.grid-3 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-  gap: 14px;
 }
 .grid-port {
   display: grid;
@@ -725,8 +761,19 @@ input[type='checkbox'] {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* Takes the room that the other columns leave, so the buttons after it never go off the screen. */
 .table .clip {
-  max-width: 340px;
+  width: 100%;
+  max-width: 0;
+}
+.table .name {
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.table .switch {
+  display: block;
 }
 .table .btn {
   min-height: 26px;
@@ -738,6 +785,18 @@ input[type='checkbox'] {
 .table .actions {
   text-align: right;
   white-space: nowrap;
+}
+.tunnel-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.tunnel-form .field {
+  flex: 1 1 150px;
+}
+.tunnel-form .is-port {
+  flex: 0 0 132px;
 }
 .toolbar .input {
   width: 260px;
@@ -1308,9 +1367,11 @@ details summary {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Shrinks before the buttons next to it have to move to a second line. */
 .filter {
-  flex: 0 1 130px;
-  min-width: 60px;
+  flex: 100 1 64px;
+  min-width: 64px;
+  max-width: 130px;
 }
 .path-bar {
   display: flex;
@@ -1383,6 +1444,7 @@ details summary {
   border-bottom: 0;
 }
 .pane-foot > .muted {
+  flex: 1000 1 40px;
   font-size: 12.5px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1390,10 +1452,27 @@ details summary {
 }
 
 /* Health */
+.health {
+  container-type: inline-size;
+}
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@container (max-width: 880px) {
+  .tiles,
+  .grid-3 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .grid-3 > :last-child {
+    grid-column: 1 / -1;
+  }
 }
 .tile h3,
 .grid-3 h3 {
@@ -1460,11 +1539,30 @@ details summary {
   text-align: right;
   white-space: nowrap;
 }
-.meters span:first-child {
+.meters li > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 130px;
+}
+/* The name and the numbers on one line, and the bar over the full width below. */
+.meters.is-tall {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+}
+.is-tall li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+.is-tall li > span {
+  max-width: none;
+}
+.is-tall .meter {
+  grid-row: 2;
+  grid-column: 1 / -1;
 }
 .meter {
   height: 8px;
@@ -1475,7 +1573,6 @@ details summary {
 .meter span {
   display: block;
   height: 100%;
-  max-width: none;
   border-radius: 4px;
   background: var(--chart);
 }
