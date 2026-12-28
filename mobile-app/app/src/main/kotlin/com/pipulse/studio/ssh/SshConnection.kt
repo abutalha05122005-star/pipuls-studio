@@ -23,8 +23,12 @@ import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -37,6 +41,9 @@ class NotConnected : AppError("The connection to the device is closed.")
 
 /** The command needs a sudo password that is not known yet. */
 class SudoPasswordNeeded(message: String) : AppError(message)
+
+/** The password was right, but the rules on the device do not let this user become root. */
+class NotAllowed : AppError("This needs administrator rights, and this user is not allowed to use sudo on this device.")
 
 class ExecResult(val output: String, val errors: String, val exitCode: Int) {
     /** Returns the output, or throws a readable error if the command failed. */
@@ -51,10 +58,12 @@ class ExecResult(val output: String, val errors: String, val exitCode: Int) {
 fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
 
 /** One signed-in SSH connection. */
-class SshConnection private constructor(private val session: Session, private val loginPassword: String) {
+class SshConnection private constructor(private val session: Session, private var loginPassword: String) {
     val isOpen get() = session.isConnected
     private var sudoNeedsPassword: Boolean? = null
     private var sudoPassword: String? = null
+    private var isSudoRefused = false
+    private val sudoLock = Mutex()
 
     /** Runs a script with plain sh, whatever login shell the person uses. */
     suspend fun run(script: String, input: ByteArray = ByteArray(0), timeoutMs: Long = 20_000): ExecResult = withContext(Dispatchers.IO) {
@@ -80,15 +89,20 @@ class SshConnection private constructor(private val session: Session, private va
 
     /** Runs a script as root. Throws [SudoPasswordNeeded] when a password is needed and none is known. */
     suspend fun sudo(script: String, timeoutMs: Long = 20_000): ExecResult {
-        val needsPassword = sudoNeedsPassword ?: run("[ \"$(id -u)\" = 0 ] && exit 0; command -v sudo >/dev/null || exit 9; sudo -n sh -c : 2>/dev/null").exitCode.let {
+        // -k ignores an answer that sudo still remembers from a terminal, because that runs out after some minutes.
+        val needsPassword = sudoNeedsPassword ?: run("[ \"$(id -u)\" = 0 ] && exit 0; command -v sudo >/dev/null || exit 9; sudo -k -n sh -c : 2>/dev/null").exitCode.let {
             if (it == 9) throw AppError("This needs administrator rights, and sudo is not installed on this device.")
             (it != 0).also { needed -> sudoNeedsPassword = needed }
         }
         if (!needsPassword) return run("if [ \"$(id -u)\" = 0 ]; then ${inShell(script)}; else sudo -n ${inShell(script)}; fi", timeoutMs = timeoutMs)
-        if (sudoPassword == null && (loginPassword.isEmpty() || !trySudoPassword(loginPassword))) {
-            throw SudoPasswordNeeded("Enter your sudo password for this device.")
-        }
-        return sudoWith(sudoPassword!!, script, timeoutMs)
+        return sudoWith(knownPassword(), script, timeoutMs)
+    }
+
+    /** The login password is usually the sudo password too. It is tried once, even when several scripts need it at the same time. */
+    private suspend fun knownPassword(): String = sudoLock.withLock {
+        if (isSudoRefused) throw NotAllowed()
+        if (sudoPassword == null && loginPassword.isNotEmpty() && !trySudoPassword(loginPassword)) loginPassword = ""
+        sudoPassword ?: throw SudoPasswordNeeded("Enter your sudo password for this device.")
     }
 
     /** Runs as root when that needs no question, otherwise as the signed-in user. */
@@ -105,7 +119,12 @@ class SshConnection private constructor(private val session: Session, private va
     }
 
     private suspend fun trySudoPassword(password: String): Boolean {
-        val accepted = sudoWith(password, "echo pipulse-ok", 20_000).output.trim() == "pipulse-ok"
+        val result = sudoWith(password, "echo pipulse-ok", 20_000)
+        if (Regex("not in the sudoers file|may not run sudo|not allowed to (run|execute)", RegexOption.IGNORE_CASE).containsMatchIn(result.errors)) {
+            isSudoRefused = true
+            throw NotAllowed()
+        }
+        val accepted = result.output.trim() == "pipulse-ok"
         if (accepted) sudoPassword = password
         return accepted
     }
@@ -204,6 +223,8 @@ class SshConnection private constructor(private val session: Session, private va
                 throw ChangedHost(shown, known.find(shown.host) ?: throw e)
             } catch (e: JSchException) {
                 session.disconnect()
+                // JSch reports a stopped attempt like one that got no answer.
+                currentCoroutineContext().ensureActive()
                 throw AppError(describe(e, device), e)
             }
             return SshConnection(session, if (device.signIn == SignIn.PASSWORD) device.password else "")

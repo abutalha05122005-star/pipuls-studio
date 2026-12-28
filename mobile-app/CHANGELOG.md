@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.2
+
+Fixes from a search for faults in 3.0.1.
+
+- A text file you are editing stays open with everything you typed when the connection drops. Reconnect and save it.
+- A tap next to a note no longer closes it and throws the text away.
+- Replacing a file keeps its permissions. If the file is a link, the file it points to is replaced, not the link.
+- Links to large files, devices and pipes are recognised, so opening one can't fill the memory.
+- **Cancel** while connecting no longer ends in "Connection failed", also when you started another connection in the meantime.
+- **Try again** uses the settings you just corrected.
+- A device deleted while it connects does not come back.
+- A refused login password is tried only once for `sudo`, and a user who may not use `sudo` is told so.
+- A terminal that ends at once is shown as ended.
+- An unexpected error ends one action with a message, not the whole app.
+- After the last vault is deleted, the app offers to create a new one.
+
 ## 3.0.1
 
 - GPIO pins were not shown when `pinctrl` is in `/usr/local/bin` and needs root, as on Kali.

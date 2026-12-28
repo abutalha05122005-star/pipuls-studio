@@ -75,7 +75,7 @@ fun VaultScreen(model: AppModel) = Surface(Modifier.fillMaxSize()) {
             val unlocking = chosen
             when {
                 unlocking != null -> Unlock(model, unlocking) { chosen = null }
-                isCreating -> CreateVault(model, canCancel = vaults.isNotEmpty()) { isCreating = false }
+                isCreating || vaults.isEmpty() -> CreateVault(model, canCancel = vaults.isNotEmpty()) { isCreating = false }
                 else -> {
                     Text("Choose a vault", style = MaterialTheme.typography.titleLarge)
                     for (vault in vaults) VaultRow(model, vault) { if (vault.hasPin) chosen = vault else model.unlock(vault, "") }

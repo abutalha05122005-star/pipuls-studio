@@ -21,7 +21,7 @@ There is also a separate Android app that works without the PC. It is in [mobile
 
 Published installers are under [Releases](https://github.com/abutalha05122005-star/pipuls-studio/releases). If there is none for this version yet, build it as described under [Develop](#develop).
 
-Run `PiPulse-Studio-Setup-3.0.1.exe`. It installs for your Windows account and needs no administrator rights.
+Run `PiPulse-Studio-Setup-3.0.2.exe`. It installs for your Windows account and needs no administrator rights.
 
 Builds that are not code signed make Windows SmartScreen show "Windows protected your PC". Choose **More info**, then **Run anyway**, only if you got the file from someone you trust.
 

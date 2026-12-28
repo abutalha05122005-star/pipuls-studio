@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.pipulse.studio.BuildConfig
 import com.pipulse.studio.vault.Note
 import com.pipulse.studio.vault.OpenVault
@@ -103,8 +104,10 @@ fun VaultSheet(model: AppModel, vault: OpenVault, onClose: () -> Unit) {
 private fun NoteDialog(start: Note, onDismiss: () -> Unit, onSave: (Note) -> Unit) {
     var title by remember { mutableStateOf(start.title) }
     var body by remember { mutableStateOf(start.body) }
+    var isLeaving by remember { mutableStateOf(false) }
+    val close = { if (title != start.title || body != start.body) isLeaving = true else onDismiss() }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = close,
         title = { Text(if (start.updatedAt == 0L) "New note" else "Edit note") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,8 +116,11 @@ private fun NoteDialog(start: Note, onDismiss: () -> Unit, onSave: (Note) -> Uni
             }
         },
         confirmButton = { Button({ onSave(start.copy(title = title.trim(), body = body.trim(), updatedAt = System.currentTimeMillis())) }, enabled = title.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(close) { Text("Cancel") } },
+        // A tap next to the dialog is easily made by accident.
+        properties = DialogProperties(dismissOnClickOutside = false),
     )
+    if (isLeaving) ConfirmDialog("Close without saving?", "Your changes to this note are lost.", "Discard changes", isDangerous = true, onDismiss = { isLeaving = false }, onConfirm = onDismiss)
 }
 
 @Composable

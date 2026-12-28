@@ -34,6 +34,7 @@ import com.pipulse.studio.ssh.SudoPasswordNeeded
 import com.pipulse.studio.vault.Device
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,8 +85,10 @@ data class Transfer(val name: String, val isUpload: Boolean, val done: Long, val
 class ReplaceQuestion(val names: List<String>, val answer: CompletableDeferred<Boolean> = CompletableDeferred())
 
 /** Everything the screens show about one connected device. */
-class DeviceSession(private val app: Application, val device: Device, private val ssh: SshConnection, private val parent: CoroutineScope, private val say: (String) -> Unit) {
-    private val scope = parent + SupervisorJob(parent.coroutineContext.job)
+class DeviceSession(private val app: Application, val device: Device, private val ssh: SshConnection, private val parent: CoroutineScope, private val onText: (TextFile) -> Unit, private val say: (String) -> Unit) {
+    /** A fault that nothing expected ends one action with a message, not the whole app. */
+    private val onFault = CoroutineExceptionHandler { _, e -> say("That did not work: ${e.message ?: e.javaClass.simpleName}") }
+    private val scope = parent + SupervisorJob(parent.coroutineContext.job) + onFault
     private val remote = RemoteFiles(ssh)
     val isOpen get() = ssh.isOpen
 
@@ -205,7 +208,6 @@ class DeviceSession(private val app: Application, val device: Device, private va
     var folder by mutableStateOf<String?>(null)
         private set
     val listing = Loader<List<RemoteFile>>(scope) { remote.list(folder ?: remote.home().also { folder = it }) }
-    var editing by mutableStateOf<TextFile?>(null)
     var transfer by mutableStateOf<Transfer?>(null)
         private set
     var replaceQuestion by mutableStateOf<ReplaceQuestion?>(null)
@@ -229,13 +231,9 @@ class DeviceSession(private val app: Application, val device: Device, private va
         listing.reload()
     }
 
-    fun openText(file: RemoteFile) = attempt { editing = remote.readText(file) }
+    fun openText(file: RemoteFile) = attempt { onText(remote.readText(file)) }
 
-    suspend fun saveText(file: TextFile, text: String, overwrite: Boolean) {
-        val saved = remote.saveText(file, text, overwrite)
-        if (editing?.path == saved.path) editing = saved
-        listing.reload()
-    }
+    suspend fun saveText(file: TextFile, text: String, overwrite: Boolean): TextFile = remote.saveText(file, text, overwrite).also { listing.reload() }
 
     fun stopTransfer() {
         transferJob?.cancel()

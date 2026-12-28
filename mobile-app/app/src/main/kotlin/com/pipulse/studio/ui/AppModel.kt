@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pipulse.studio.AppError
 import com.pipulse.studio.PiPulseApp
+import com.pipulse.studio.ops.TextFile
 import com.pipulse.studio.ssh.ChangedHost
 import com.pipulse.studio.ssh.Identity
 import com.pipulse.studio.ssh.SshConnection
@@ -24,18 +25,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** What the app is doing about a connection. */
 sealed interface Link {
-    data object None : Link
-    data class Connecting(val device: Device) : Link
+    /** The device this is about. */
+    val device: Device?
+
+    data object None : Link {
+        override val device = null
+    }
+    data class Connecting(override val device: Device) : Link
 
     /** [trusted] is the identity this phone knew before, or null when the device is new. */
-    data class AskTrust(val device: Device, val identity: Identity, val trusted: Identity?) : Link
-    data class Failed(val device: Device, val reason: String) : Link
-    data class Online(val session: DeviceSession) : Link
+    data class AskTrust(override val device: Device, val identity: Identity, val trusted: Identity?) : Link
+    data class Failed(override val device: Device, val reason: String) : Link
+    data class Online(val session: DeviceSession) : Link {
+        override val device get() = session.device
+    }
+}
+
+/** A text file that is open for editing. It is kept here and not with the connection, so nothing typed is lost when that drops. */
+class OpenText(val vaultId: String, val device: Device, file: TextFile) {
+    var file by mutableStateOf(file)
+    var text by mutableStateOf(file.text)
 }
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -54,6 +69,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var unlockProblem by mutableStateOf<AppError?>(null)
     var link by mutableStateOf<Link>(Link.None)
         private set
+    var openText by mutableStateOf<OpenText?>(null)
     val messages = Channel<String>(Channel.BUFFERED)
 
     private var connecting: Job? = null
@@ -114,6 +130,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 vault = changed.with(vault?.data ?: return@launch)
                 // Something may have been saved with the old PIN in the meantime.
                 change { it }
+                refreshVaults()
                 say(if (pin.isEmpty()) "The PIN was removed." else "The new PIN is set.")
                 onDone()
             } catch (e: AppError) {
@@ -126,6 +143,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteVault(id: String) {
         if (vault?.id == id) lock()
+        if (openText?.vaultId == id) openText = null
         viewModelScope.launch {
             withContext(storage) { store.delete(id) }
             refreshVaults()
@@ -148,7 +166,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun saveDevice(device: Device) = change { it.copy(devices = it.devices.replace(device) { d -> d.id == device.id }) }
     fun deleteDevice(device: Device) {
-        if ((link as? Link.Online)?.session?.device?.id == device.id) disconnect()
+        if (link.device?.id == device.id) disconnect()
         change { it.copy(devices = it.devices.filter { d -> d.id != device.id }) }
     }
 
@@ -174,15 +192,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // Connection
 
-    fun connect(device: Device, trust: Identity? = null) {
+    fun connect(asked: Device, trust: Identity? = null) {
+        // It may have been edited since, for example to correct its password.
+        val device = vault?.data?.devices?.find { it.id == asked.id } ?: asked
         disconnect()
         link = Link.Connecting(device)
         connecting = viewModelScope.launch {
-            link = try {
+            val result = try {
                 if (trust != null) trustedHosts = withContext(storage) { knownHosts.trust(trust); knownHosts.list() }
-                val session = DeviceSession(getApplication(), device, SshConnection.open(device, knownHosts), viewModelScope, ::say)
+                val session = DeviceSession(getApplication(), device, SshConnection.open(device, knownHosts), viewModelScope, { file -> edit(device, file) }, ::say)
                 watch(session)
-                saveDevice(device.copy(lastConnectedAt = System.currentTimeMillis()))
+                val now = System.currentTimeMillis()
+                change { it.copy(devices = it.devices.map { d -> if (d.id == device.id) d.copy(lastConnectedAt = now) else d }) }
                 Link.Online(session)
             } catch (e: UnknownHost) {
                 Link.AskTrust(device, e.identity, null)
@@ -193,7 +214,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } catch (_: IOException) {
                 Link.Failed(device, "The device's identity could not be saved. The phone's storage may be full.")
             }
+            // Someone pressed Cancel, or started another connection.
+            ensureActive()
+            link = result
         }
+    }
+
+    private fun edit(device: Device, file: TextFile) {
+        openText = OpenText(vault?.id ?: return, device, file)
     }
 
     private fun watch(session: DeviceSession) = viewModelScope.launch {

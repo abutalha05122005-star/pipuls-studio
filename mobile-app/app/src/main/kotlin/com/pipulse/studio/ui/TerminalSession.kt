@@ -57,12 +57,17 @@ class TerminalSession(private val ssh: SshConnection, private val scope: Corouti
         if (state == State.OPENING || state == State.OPEN) return
         state = State.OPENING
         scope.launch {
+            var hasEnded = false
             try {
                 val opened = ssh.openShell(columns, rows, { data, count -> screen.writeInput(data, 0, count) }) {
-                    scope.launch(Dispatchers.Main) { state = State.ENDED }
+                    scope.launch(Dispatchers.Main) {
+                        hasEnded = true
+                        state = State.ENDED
+                    }
                 }
                 shell = opened
-                state = State.OPEN
+                // A shell that refuses the user can end before this line.
+                if (!hasEnded) state = State.OPEN
                 // The screen may have got its real size while the shell was opening.
                 opened.resize(columns, rows)
             } catch (e: AppError) {

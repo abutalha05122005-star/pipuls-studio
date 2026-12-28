@@ -1,6 +1,7 @@
 package com.pipulse.studio.ops
 
 import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.SftpATTRS
 import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.SftpProgressMonitor
 import com.pipulse.studio.AppError
@@ -38,8 +39,9 @@ class RemoteFiles(private val ssh: SshConnection) {
     suspend fun list(folder: String): List<RemoteFile> = use(folder) { sftp ->
         sftp.ls(literal(folder)).filter { it.filename != "." && it.filename != ".." }.map { entry ->
             val path = join(folder, entry.filename)
-            val isFolder = entry.attrs.isDir || entry.attrs.isLink && runCatching { sftp.stat(literal(path)).isDir }.getOrDefault(false)
-            RemoteFile(entry.filename, path, isFolder, entry.attrs.isLink, entry.attrs.size, entry.attrs.mTime * 1000L, entry.attrs.permissionsString)
+            // For a link, what it points to matters. A broken link has nothing there.
+            val real = if (entry.attrs.isLink) runCatching { sftp.stat(literal(path)) }.getOrNull() else entry.attrs
+            RemoteFile(entry.filename, path, real?.isDir == true, entry.attrs.isLink, real?.size ?: 0, entry.attrs.mTime * 1000L, entry.attrs.permissionsString)
         }.sortedWith(compareByDescending<RemoteFile> { it.isFolder }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
@@ -58,12 +60,12 @@ class RemoteFiles(private val ssh: SshConnection) {
     }
 
     suspend fun readText(file: RemoteFile): TextFile {
-        if (file.size > MAX_TEXT) throw AppError("This file is larger than 512 KB. Download it instead.")
         val bytes = java.io.ByteArrayOutputStream()
         val modified = use(file.name) { sftp ->
-            val modified = sftp.stat(literal(file.path)).mTime * 1000L
+            val now = regular(sftp, file.path)
+            if (now.size > MAX_TEXT) throw AppError("This file is larger than 512 KB. Download it instead.")
             sftp.get(literal(file.path), bytes)
-            modified
+            now.mTime * 1000L
         }
         val text = try {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray())).toString()
@@ -103,14 +105,18 @@ stat -c %Y -- "${'$'}t""""
 
     /** Uploads under a temporary name first, so a stopped upload never looks like a finished file. */
     suspend fun upload(source: InputStream, folder: String, name: String, replace: Boolean, onProgress: (Long) -> Unit) {
-        val target = join(folder, checkName(name))
-        val partial = join(folder, ".$name.pipulse-part")
+        val chosen = join(folder, checkName(name))
         transfer(name) { sftp, monitor ->
-            if (!replace && exists(sftp, target)) throw FileExists(name)
+            if (!replace && exists(sftp, chosen)) throw FileExists(name)
+            // Replace what a link points to, not the link itself.
+            val old = if (replace) runCatching { sftp.stat(literal(chosen)) }.getOrNull() else null
+            val target = if (old == null) chosen else sftp.realpath(literal(chosen))
+            val partial = join(target.substringBeforeLast('/'), ".${target.substringAfterLast('/')}.pipulse-part")
             try {
                 sftp.put(source, literal(partial), monitor(onProgress), ChannelSftp.OVERWRITE)
                 // JSch returns normally when a transfer is stopped, so check before the original is replaced.
                 coroutineContext.ensureActive()
+                if (old != null) runCatching { sftp.chmod(old.permissions and 0xFFF, literal(partial)) }
                 rename(sftp, partial, target)
             } catch (e: Exception) {
                 runCatching { sftp.rm(literal(partial)) }
@@ -120,7 +126,14 @@ stat -c %Y -- "${'$'}t""""
     }
 
     suspend fun download(file: RemoteFile, target: OutputStream, onProgress: (Long) -> Unit) =
-        transfer(file.name) { sftp, monitor -> sftp.get(literal(file.path), target, monitor(onProgress)) }
+        transfer(file.name) { sftp, monitor ->
+            regular(sftp, file.path)
+            sftp.get(literal(file.path), target, monitor(onProgress))
+        }
+
+    /** A device such as /dev/zero never ends, and a pipe never answers. */
+    private fun regular(sftp: ChannelSftp, path: String): SftpATTRS =
+        sftp.stat(literal(path)).also { if (!it.isReg) throw AppError("\"${path.substringAfterLast('/')}\" is not a regular file.") }
 
     /** Each transfer has its own channel, so browsing goes on and stopping it touches nothing else. */
     private suspend fun transfer(what: String, work: suspend (ChannelSftp, ((Long) -> Unit) -> SftpProgressMonitor) -> Unit) = withContext(Dispatchers.IO) {

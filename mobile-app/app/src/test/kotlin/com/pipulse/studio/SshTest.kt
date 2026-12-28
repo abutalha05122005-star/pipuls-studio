@@ -224,6 +224,67 @@ class SshTest {
         }
     }
 
+    @Test fun `looks at what a link points to, not at the link`() = runBlocking<Unit> {
+        val ssh = connect(free)
+        val files = RemoteFiles(ssh)
+        val base = "/tmp/pipulse-android-links"
+        ssh.run("rm -rf $base; mkdir $base; cd $base; head -c 3000000 /dev/zero | tr '\\0' x > big; ln -s big large; ln -s /dev/zero endless; mkfifo pipe").orThrow("setup")
+        suspend fun file(name: String) = files.list(base).single { it.name == name }
+        try {
+            assertEquals(3_000_000L, file("large").size)
+            assertTrue("larger than 512 KB" in fails<AppError> { files.readText(file("large").copy(size = 3)) }.message!!)
+            for (name in listOf("endless", "pipe")) {
+                assertTrue("not a regular file" in fails<AppError> { files.readText(file(name)) }.message!!)
+                assertTrue("not a regular file" in fails<AppError> { files.download(file(name), ByteArrayOutputStream()) {} }.message!!)
+            }
+        } finally {
+            ssh.run("rm -rf $base")
+        }
+    }
+
+    @Test fun `replacing a file keeps its permissions and the link to it`() = runBlocking<Unit> {
+        val ssh = connect(free)
+        val files = RemoteFiles(ssh)
+        val base = "/tmp/pipulse-android-replace"
+        ssh.run("rm -rf $base; mkdir -p $base/real; cd $base; echo old > real/run.sh; chmod 750 real/run.sh; ln -s real/run.sh run.sh").orThrow("setup")
+        try {
+            files.upload("new".byteInputStream(), base, "run.sh", replace = true) {}
+            assertEquals("new 750 symbolic link", ssh.run("cd $base; echo $(cat real/run.sh) $(stat -c %a real/run.sh) $(stat -c %F run.sh)").output.trim())
+            assertEquals("real\nrun.sh\nreal/run.sh\n", ssh.run("cd $base; ls -A; ls -A real/*").output)
+        } finally {
+            ssh.run("rm -rf $base")
+        }
+    }
+
+    @Test fun `stopping a connection attempt is not a failure`() = runBlocking<Unit> {
+        // Nothing answers at this address, so the attempt hangs until it is stopped.
+        java.net.ServerSocket(0, 1).use { silent ->
+            var outcome: Throwable? = null
+            val job = launch {
+                try {
+                    SshConnection.open(asked.copy(port = silent.localPort), known)
+                } catch (e: Throwable) {
+                    outcome = e
+                }
+            }
+            kotlinx.coroutines.delay(500)
+            job.cancelAndJoin()
+            assertTrue("$outcome", outcome is kotlinx.coroutines.CancellationException)
+        }
+    }
+
+    @Test fun `tries a login password that sudo refuses only once`() = runBlocking<Unit> {
+        fun root(script: String) = ProcessBuilder("sudo", "sh", "-c", script).redirectErrorStream(true).start().run { inputStream.reader().readText().also { waitFor() } }
+        root("printf 'Defaults:pitest rootpw, logfile=/tmp/pipulse-sudo.log\\n' > /etc/sudoers.d/pipulse-zz; chmod 440 /etc/sudoers.d/pipulse-zz; rm -f /tmp/pipulse-sudo.log")
+        try {
+            val ssh = connect(asked)
+            repeat(2) { assertEquals("pitest\n", ssh.sudoIfReady("whoami").output) }
+            assertEquals("1\n", root("grep -c 'incorrect password' /tmp/pipulse-sudo.log"))
+        } finally {
+            root("rm -f /etc/sudoers.d/pipulse-zz /tmp/pipulse-sudo.log")
+        }
+    }
+
     @Test fun `transfers files exactly, and cleans up when stopped`() = runBlocking<Unit> {
         val ssh = connect(free)
         val files = RemoteFiles(ssh)

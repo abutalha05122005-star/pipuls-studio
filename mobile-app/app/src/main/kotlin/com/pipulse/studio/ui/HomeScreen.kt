@@ -105,6 +105,7 @@ fun HomeScreen(model: AppModel, vault: OpenVault) {
         }
     }
 
+    model.openText?.takeIf { it.vaultId == vault.id }?.let { TextEditor(model, it) }
     if (isVaultOpen) VaultSheet(model, vault) { isVaultOpen = false }
     if (link is Link.AskTrust) TrustDialog(model, link)
     session?.sudoQuestion?.let { question ->

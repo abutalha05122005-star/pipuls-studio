@@ -67,7 +67,7 @@ import com.pipulse.studio.AppError
 import com.pipulse.studio.ops.FileChanged
 import com.pipulse.studio.ops.RemoteFile
 import com.pipulse.studio.ops.RemoteFiles
-import com.pipulse.studio.ops.TextFile
+import com.pipulse.studio.ssh.NotConnected
 import kotlinx.coroutines.launch
 
 @Composable
@@ -116,7 +116,6 @@ fun FilesScreen(session: DeviceSession) {
             dismissButton = { TextButton({ question.answer.complete(false) }) { Text("Skip") } },
         )
     }
-    session.editing?.let { file -> TextEditor(file, session) }
 }
 
 private fun parentOf(folder: String) = folder.trimEnd('/').substringBeforeLast('/').ifEmpty { "/" }
@@ -196,22 +195,24 @@ private fun TransferBar(transfer: Transfer, onStop: () -> Unit) = Surface(color 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TextEditor(file: TextFile, session: DeviceSession) {
-    var text by remember(file.path) { mutableStateOf(file.text) }
+fun TextEditor(model: AppModel, open: OpenText) {
+    val file = open.file
+    val link = model.link
+    val session = (link as? Link.Online)?.session?.takeIf { it.device.id == open.device.id }
     var isSaving by remember { mutableStateOf(false) }
     var isLeaving by remember { mutableStateOf(false) }
     var hasConflict by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val isChanged = text != file.text
-    val close = { if (isChanged) isLeaving = true else session.editing = null }
+    val isChanged = open.text != file.text
+    val close = { if (isChanged) isLeaving = true else model.openText = null }
     fun save(overwrite: Boolean) {
-        val saving = text
+        val saving = open.text
         isSaving = true
         problem = null
         scope.launch {
             try {
-                session.saveText(file, saving, overwrite)
+                open.file = (session ?: throw NotConnected()).saveText(file, saving, overwrite)
             } catch (_: FileChanged) {
                 hasConflict = true
             } catch (e: AppError) {
@@ -233,14 +234,18 @@ private fun TextEditor(file: TextFile, session: DeviceSession) {
                         }
                     },
                     navigationIcon = { IconButton(close) { Icon(Icons.Outlined.Close, "Close") } },
-                    actions = { Box(Modifier.padding(end = 8.dp)) { if (isSaving) Busy() else TextButton({ save(false) }, enabled = isChanged) { Text("Save") } } },
+                    actions = { Box(Modifier.padding(end = 8.dp)) { if (isSaving) Busy() else TextButton({ save(false) }, enabled = isChanged && session != null) { Text("Save") } } },
                 )
             },
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                problem?.let { Text(it, Modifier.padding(16.dp, 8.dp), color = Palette.red) }
+                if (session == null) Row(Modifier.fillMaxWidth().background(Palette.card).padding(16.dp, 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    val reason = (link as? Link.Failed)?.reason ?: "There is no connection to ${open.device.label}."
+                    Text("$reason Your text is still here.", Modifier.weight(1f))
+                    if (link is Link.Connecting) Busy() else Button({ model.connect(open.device) }) { Text("Reconnect") }
+                } else problem?.let { Text(it, Modifier.padding(16.dp, 8.dp), color = Palette.red) }
                 BasicTextField(
-                    text, { text = it },
+                    open.text, { open.text = it },
                     Modifier.fillMaxSize().background(Palette.terminal).padding(12.dp),
                     readOnly = isSaving,
                     textStyle = Mono.copy(color = Palette.text),
@@ -250,6 +255,6 @@ private fun TextEditor(file: TextFile, session: DeviceSession) {
             }
         }
     }
-    if (isLeaving) ConfirmDialog("Close without saving?", "Your changes to this file are lost.", "Discard changes", isDangerous = true, onDismiss = { isLeaving = false }) { session.editing = null }
+    if (isLeaving) ConfirmDialog("Close without saving?", "Your changes to this file are lost.", "Discard changes", isDangerous = true, onDismiss = { isLeaving = false }) { model.openText = null }
     if (hasConflict) ConfirmDialog("The file changed on the device", "Something else changed this file after you opened it. Saving now replaces those changes with yours.", "Save anyway", isDangerous = true, onDismiss = { hasConflict = false }) { save(true) }
 }

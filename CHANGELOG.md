@@ -2,6 +2,35 @@
 
 From version 3 on, the Android app has [its own changelog](mobile-app/CHANGELOG.md).
 
+## 3.0.2
+
+Fixes from a search for faults in 3.0.1. Each one now has a test.
+
+### Nothing gets lost
+- Closing the window or quitting asks first when a file or schedule has unsaved text.
+- Reconnecting, or a schedule that changed on the device, no longer throws away a schedule you are editing.
+- Uploading two files with the same name from different folders keeps both. Before, one replaced the other.
+- A file that is already being copied to a folder can't be copied there a second time at the same moment.
+
+### Terminal and commands
+- `sudo` typed on the command line works like in a terminal, also with `cd`, pipes and several commands in a line, and in the shells `fish`, `zsh` and `tcsh`.
+- A user who may not use `sudo` is told so, instead of being asked for the password again and again.
+- A refused login password is tried only once for `sudo`, so it does not lock the account.
+- Closing a tab while its shell still starts no longer leaves that shell running on the device.
+- The command history keeps what you had typed.
+
+### Display
+- An error from before a reconnect no longer stays on Health.
+- Errors in Files stay visible until the next action, and the folder is refreshed after a transfer that failed halfway.
+- Messages appear above dialogs, and success is only reported after it happened.
+- The Ctrl+C button no longer wraps in a small window.
+- Deleting a device closes its tabs and stops a connection that is still being made.
+
+### Other
+- A GPIO pin on a Raspberry Pi 5 can go back to **Not used**.
+- **Find devices** no longer shows some other makers' devices as a Raspberry Pi, and knows one more Raspberry Pi address range.
+- A clear message when the device allows no more sessions at once.
+
 ## 3.0.1
 
 Fixes from the first run on Windows 11 with a Raspberry Pi 5.

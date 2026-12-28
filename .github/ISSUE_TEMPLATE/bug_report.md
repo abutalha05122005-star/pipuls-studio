@@ -13,7 +13,7 @@ assignees: ''
 2.
 
 **Your setup**
-- App and version: (Windows or Android, for example 3.0.1)
+- App and version: (Windows or Android, for example 3.0.2)
 - Windows or Android version:
 - Device and its system: (for example Raspberry Pi 5, Raspberry Pi OS 64-bit)
 

@@ -24,8 +24,8 @@ android {
         // From target 37 on, Android asks the user before an app may reach the local network.
         // The app has no code for that question yet, so stay on 36, which Google Play accepts.
         targetSdk = 36
-        versionCode = 301
-        versionName = "3.0.1"
+        versionCode = 302
+        versionName = "3.0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -28,6 +28,6 @@ Automatic tests can't cover a real phone or real hardware. Go through this list 
 ## Release
 
 - [ ] `versionCode` is higher than in the last release, and `versionName` matches `CHANGELOG.md`
-- [ ] The APK is signed with the release key: `apksigner verify --print-certs PiPulse-3.0.1.apk`
+- [ ] The APK is signed with the release key: `apksigner verify --print-certs PiPulse-3.0.2.apk`
 - [ ] The signing key has a backup outside this computer
 - [ ] For Google Play: `targetSdk` meets the [current requirement](https://developer.android.com/google/play/requirements/target-sdk)

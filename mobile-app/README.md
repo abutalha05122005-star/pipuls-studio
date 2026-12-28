@@ -18,7 +18,7 @@ PiPulse connects straight from your phone to the device. It has no account, no c
 
 Published versions are under [Releases](https://github.com/abutalha05122005-star/pipuls-studio/releases).
 
-You need Android 10 or newer. Open `PiPulse-3.0.1.apk` on the phone and allow the installation when Android asks.
+You need Android 10 or newer. Open `PiPulse-3.0.2.apk` on the phone and allow the installation when Android asks.
 
 The device needs an SSH server. On Raspberry Pi OS, turn it on with `sudo raspi-config`, **Interface Options**, **SSH**. The phone must be on the same network, or both must be on the same Tailscale network.
 

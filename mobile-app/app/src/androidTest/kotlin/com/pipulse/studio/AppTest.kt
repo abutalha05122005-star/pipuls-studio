@@ -286,6 +286,73 @@ class AppTest {
         waitFor("was deleted.")
     }
 
+    @Test fun keepsTypedTextWhenTheConnectionDrops() {
+        val session = connect()
+        val folder = "0-lost-${System.currentTimeMillis()}"
+        press("Files")
+        press("New folder")
+        fill("Name", folder)
+        press("Create")
+        press(folder)
+        waitFor("This folder is empty")
+        val notes = File(app.cacheDir, "notes.txt").apply { writeText("first line\n") }
+        activity.onActivity { session.upload(listOf(Uri.fromFile(notes))) }
+        waitFor(hasText("notes.txt")).performClick()
+        press("View or edit text")
+        waitFor(hasSetTextAction() and hasText("first line", true)).performTextReplacement("typed on the train\n")
+        activity.onActivity { session.close() }
+        waitFor("Your text is still here")
+        picture("editor-offline")
+        press("Reconnect")
+        gone("Your text is still here")
+        waitFor("Not saved")
+        press("Save")
+        gone("Not saved")
+        press("Close")
+        val again = (model.link as Link.Online).session
+        assertTrue(again !== session)
+        activity.onActivity { again.openFolder("/home/pitest/$folder") }
+        waitFor(hasText("notes.txt")).performClick()
+        press("View or edit text")
+        waitFor("typed on the train")
+        press("Close")
+        activity.onActivity { again.openFolder("/home/pitest") }
+        press("More for $folder")
+        press("Delete")
+        pressInDialog("Delete")
+        waitFor("was deleted.")
+    }
+
+    @Test fun usesEditedSettingsAndForgetsDeletedDevices() {
+        val key = keyOfServer()
+        activity.close()
+        val vault = app.vaults.create("Test", "")
+        val device = Device(name = "Garage Pi", host = server, port = 2222, username = "pitest", signIn = SignIn.KEY, privateKey = key, passphrase = "wrong")
+        app.vaults.save(vault.with(vault.data.copy(devices = listOf(device))))
+        activity = ActivityScenario.launch(MainActivity::class.java)
+        press("Connect")
+        waitFor("check its passphrase")
+
+        // Saving alone must be enough for "Try again".
+        press("More for Garage Pi")
+        press("Edit")
+        fill("Passphrase of the key, if it has one", "key phrase")
+        waitFor(button("Save")).performScrollTo().performClick()
+        press("Try again")
+        press("Trust and connect")
+        waitFor("Kernel")
+        press("Disconnect")
+
+        // Deleting a device also stops connecting to it, so it can't come back.
+        press("Connect")
+        val current = model
+        activity.onActivity { current.deleteDevice(device) }
+        waitFor("Add your first device")
+        Thread.sleep(10_000)
+        waitFor("Add your first device")
+        assertEquals(emptyList<Device>(), app.vaults.open(vault.id).data.devices)
+    }
+
     @Test fun controlsServicesAndPins() {
         val session = connect()
 
